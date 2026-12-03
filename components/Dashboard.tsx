@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { Booking, Notification } from "@/lib/types";
+import type { Booking, Notification, Priest } from "@/lib/types";
 import { WORKFLOW } from "@/lib/workflow";
 import { StatsBar, type Stats } from "@/components/StatsBar";
 import { BookingsTable } from "@/components/BookingsTable";
@@ -19,6 +19,8 @@ export function Dashboard() {
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [activity, setActivity] = useState<Notification[]>([]);
+  const [priests, setPriests] = useState<Priest[]>([]);
+  const [remindersBusy, setRemindersBusy] = useState(false);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [detail, setDetail] = useState<BookingDetail | null>(null);
@@ -39,12 +41,14 @@ export function Dashboard() {
 
   // Totals + activity feed; refreshed after every mutation.
   const loadMeta = useCallback(async () => {
-    const [s, n] = await Promise.all([
+    const [s, n, pr] = await Promise.all([
       fetch("/api/stats").then((r) => onAuthLost(r).json()),
       fetch("/api/notifications").then((r) => onAuthLost(r).json()),
+      fetch("/api/priests").then((r) => onAuthLost(r).json()),
     ]);
     setStats(s);
     setActivity((n.notifications as Notification[]).slice(0, 8));
+    setPriests(pr.priests as Priest[]);
   }, []);
 
   useEffect(() => {
@@ -69,6 +73,54 @@ export function Dashboard() {
   async function openDetail(id: string) {
     const res = onAuthLost(await fetch(`/api/bookings/${id}`));
     if (res.ok) setDetail(await res.json());
+  }
+
+  async function assignPriest(id: string, priestId: number) {
+    setError(null);
+    const res = onAuthLost(
+      await fetch(`/api/bookings/${id}/assign-priest`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ priestId }),
+      })
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      setError(data.error ?? "Could not assign the priest");
+      return;
+    }
+    setToast(
+      `${priests.find((p) => p.id === priestId)?.name ?? "Priest"} assigned to ${id}. Devotee notified on WhatsApp.`
+    );
+    // Keep the open dialog in sync with the assignment.
+    if (detail?.booking.id === id) {
+      const res2 = onAuthLost(await fetch(`/api/bookings/${id}`));
+      if (res2.ok) setDetail(await res2.json());
+    }
+    await loadMeta();
+  }
+
+  async function sendReminders() {
+    setRemindersBusy(true);
+    setError(null);
+    try {
+      const res = onAuthLost(
+        await fetch("/api/reminders/run", { method: "POST" })
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Could not send reminders");
+      } else {
+        setToast(
+          data.sent > 0
+            ? `${data.sent} reminder${data.sent > 1 ? "s" : ""} sent for tomorrow's pujas.`
+            : "No reminders due right now."
+        );
+      }
+      await loadMeta();
+    } finally {
+      setRemindersBusy(false);
+    }
   }
 
   async function advance(id: string) {
@@ -132,6 +184,17 @@ export function Dashboard() {
             <button className="btn" onClick={() => setNewOpen(true)}>
               + New booking
             </button>
+            <a className="btn btn-ghost" href="/api/bookings.csv" download>
+              Export CSV
+            </a>
+            <button
+              className="btn btn-ghost"
+              onClick={sendReminders}
+              disabled={remindersBusy}
+              title="Send the 24-hour WhatsApp reminders for tomorrow's pujas (also runs automatically every morning)"
+            >
+              {remindersBusy ? "Sending..." : "Send reminders"}
+            </button>
           </div>
           <div className="chips">
             <button
@@ -149,6 +212,12 @@ export function Dashboard() {
                 {s}
               </button>
             ))}
+            <button
+              className={status === "Cancelled" ? "chip chip-active" : "chip"}
+              onClick={() => setStatus("Cancelled")}
+            >
+              Cancelled
+            </button>
           </div>
 
           <BookingsTable
@@ -166,8 +235,10 @@ export function Dashboard() {
         <BookingModal
           detail={detail}
           busy={busyId === detail.booking.id}
+          priests={priests}
           onClose={() => setDetail(null)}
           onAdvance={advance}
+          onAssign={assignPriest}
         />
       )}
 

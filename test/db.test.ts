@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 // Point the data layer at a throwaway in-memory database before importing it.
 process.env.AARADHYA_DB_URL = ":memory:";
-// @ts-expect-error dynamic import of a TS module
+// dynamic import of a TS module
 const db = await import("../lib/db.ts");
 const {
   listBookings,

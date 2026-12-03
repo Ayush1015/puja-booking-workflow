@@ -10,6 +10,12 @@ export const metadata: Metadata = {
     "Booking workflow and notification system for puja bookings (SDE Intern assignment, Option 3).",
 };
 
+/**
+ * Applies the saved dark/light theme before first paint so there is no
+ * flash of the wrong theme.
+ */
+const themeScript = `(function(){try{var t=localStorage.getItem("theme");if(!t){t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)}catch(e){}})()`;
+
 export default async function RootLayout({
   children,
 }: {
@@ -18,7 +24,10 @@ export default async function RootLayout({
   const user = await getSessionUser();
 
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
       <body>
         <header className="topbar">
           <div className="topbar-inner">
@@ -37,7 +46,11 @@ export default async function RootLayout({
               {user?.role === "admin" && (
                 <>
                   <Link href="/">Dashboard</Link>
-                  <Link href="/outbox">WhatsApp Outbox</Link>
+                  <Link href="/calendar">Calendar</Link>
+                  <Link href="/requests">Requests</Link>
+                  <Link href="/outbox">Outbox</Link>
+                  <Link href="/analytics">Analytics</Link>
+                  <Link href="/audit">Audit</Link>
                 </>
               )}
               {user?.role === "customer" && <Link href="/my">My Pujas</Link>}

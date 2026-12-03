@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 
 process.env.AARADHYA_DB_URL = ":memory:";
 
-// @ts-expect-error dynamic import of a TS module
+// dynamic import of a TS module
 const { hashPassword, verifyPassword } = await import("../lib/password.ts");
-// @ts-expect-error dynamic import of a TS module
+// dynamic import of a TS module
 const db = await import("../lib/db.ts");
-// @ts-expect-error dynamic import of a TS module
+// dynamic import of a TS module
 const { deliver } = await import("../lib/notify.ts");
 
 test("password hashing round-trips and rejects wrong passwords", () => {
@@ -43,7 +43,7 @@ test("delivery stays on the mock channel without WhatsApp credentials", async ()
   const notif = {
     id: 1,
     booking_id: "AS-2026-0001",
-    status: "Booking Confirmed",
+    status: "Booking Confirmed" as const,
     channel: "whatsapp-mock",
     recipient_phone: "+919830112233",
     message: "hello",

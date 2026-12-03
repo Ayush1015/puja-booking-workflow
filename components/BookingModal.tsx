@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import type { Booking, Notification } from "@/lib/types";
+import type { Assignment, Booking, Notification, Payment, Priest } from "@/lib/types";
 import { WORKFLOW, nextStatus } from "@/lib/workflow";
 import { fmtDate, fmtTs, inr } from "@/lib/format";
 import { StatusBadge } from "./StatusBadge";
@@ -10,23 +10,32 @@ import { StatusBadge } from "./StatusBadge";
 export interface BookingDetail {
   booking: Booking;
   notifications: Notification[];
+  assignment: Assignment | null;
+  payment: Payment | null;
 }
 
 /**
- * Booking details dialog: workflow stepper, facts, notification history and
- * the advance action. Closes on Esc or by clicking the backdrop.
+ * Booking details dialog: workflow stepper, facts, priest assignment,
+ * notification history and the advance action. Closes on Esc or by clicking
+ * the backdrop.
  */
 export function BookingModal({
   detail,
   busy,
+  priests,
   onClose,
   onAdvance,
+  onAssign,
 }: {
   detail: BookingDetail;
   busy: boolean;
+  priests: Priest[];
   onClose: () => void;
   onAdvance: (id: string) => void;
+  onAssign: (id: string, priestId: number) => Promise<void>;
 }) {
+  const [assignBusy, setAssignBusy] = useState(false);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -36,6 +45,15 @@ export function BookingModal({
   }, [onClose]);
 
   const next = nextStatus(detail.booking.status);
+
+  async function assign(priestId: number) {
+    setAssignBusy(true);
+    try {
+      await onAssign(detail.booking.id, priestId);
+    } finally {
+      setAssignBusy(false);
+    }
+  }
 
   return (
     <div className="overlay" onClick={onClose}>
@@ -58,18 +76,21 @@ export function BookingModal({
           </button>
         </div>
 
-        <ol className="stepper">
-          {WORKFLOW.map((s) => {
-            const reached =
-              WORKFLOW.indexOf(s) <= WORKFLOW.indexOf(detail.booking.status);
-            return (
-              <li key={s} className={reached ? "step reached" : "step"}>
-                <span className="dot" />
-                <span className="step-label">{s}</span>
-              </li>
-            );
-          })}
-        </ol>
+        {detail.booking.status !== "Cancelled" && (
+          <ol className="stepper">
+            {WORKFLOW.map((s) => {
+              const reached =
+                WORKFLOW.indexOf(s) <=
+                WORKFLOW.indexOf(detail.booking.status as (typeof WORKFLOW)[number]);
+              return (
+                <li key={s} className={reached ? "step reached" : "step"}>
+                  <span className="dot" />
+                  <span className="step-label">{s}</span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
 
         <div className="detail-grid">
           <div>
@@ -86,12 +107,46 @@ export function BookingModal({
             <span className="muted">Amount</span>
             <br />
             {inr(detail.booking.amount)}
+            {detail.payment?.status === "paid" && (
+              <>
+                {" "}
+                · <Link href={`/receipt/${detail.booking.id}`}>receipt</Link>
+              </>
+            )}
           </div>
           <div>
             <span className="muted">Status</span>
             <br />
             <StatusBadge status={detail.booking.status} />
           </div>
+        </div>
+
+        <div className="assign-row">
+          <span className="muted">Priest</span>
+          <select
+            className="assign-select"
+            disabled={assignBusy}
+            value={detail.assignment?.priest_id ?? ""}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (v) assign(v);
+            }}
+          >
+            <option value="" disabled>
+              {assignBusy ? "Assigning..." : "Assign a priest..."}
+            </option>
+            {priests.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                {p.specialty ? ` (${p.specialty})` : ""}
+              </option>
+            ))}
+          </select>
+          {detail.assignment && (
+            <span className="muted">
+              since {fmtTs(detail.assignment.assigned_at)}
+            </span>
+          )}
         </div>
 
         {next ? (
@@ -102,14 +157,14 @@ export function BookingModal({
           >
             {busy ? "Updating..." : `Advance to ${next}`}
           </button>
-        ) : (
+        ) : detail.booking.status === "Video Available" ? (
           <Link
             className="btn btn-block watch-btn"
             href={`/video/${detail.booking.id}`}
           >
             Watch the puja video
           </Link>
-        )}
+        ) : null}
 
         <h3>Notification history</h3>
         <ul className="notif-list">

@@ -9,21 +9,21 @@ here matches the code exactly.
 roles: the Aaradhya Setu team gets the admin dashboard, and devotees get a
 portal showing only their own pujas. A booking moves through four states -
 Booking Confirmed, Puja Started, Puja Completed, Video Available - and only
-in that order. The admin dashboard lists bookings with search, status
-filters, sorting and stat cards, and each row has one action: advance to
-the next state. Every advance does two things atomically in one database
+in that order. Every advance does two things atomically in one database
 transaction: it updates the booking's status and generates a WhatsApp
 notification from a template, with the devotee's name, puja name and
-booking ID filled in. Notifications are stored, so each booking has a full
-history; there is a WhatsApp-style outbox page for the team, and the
-devotee sees the same messages in their portal. Delivery is real when Meta
-Cloud API credentials are configured and mocked otherwise - the workflow
-never depends on the network. When a booking reaches Video Available, the
-message links to the puja video page, private to that devotee. The state
-machine, templates, data layer, auth and delivery fallback are covered by
-unit tests that run with `npm test`."
+booking ID filled in. On top of that core: the team assigns a priest to
+each booking and sees the schedule on a calendar; devotees pay by UPI -
+real Razorpay in TEST mode when keys are set, a simulator otherwise - and
+get a receipt; they rate the puja after the video, and can ask to
+reschedule or cancel, which the team approves from a queue. A daily cron
+sends 24-hour reminders, every action lands in an audit log, the analytics
+page charts revenue and ratings, and the whole thing is mobile-friendly
+with dark mode. The state machine, templates, data layer, payments,
+requests, auth and delivery fallback are covered by 27 unit tests that run
+with `npm test`."
 
-## Demo script (about 5 minutes)
+## Demo script (about 8 minutes)
 
 1. `npm install`, then `npm run dev`, open http://localhost:3000: it
    redirects to the login page. Point out the two roles and the demo
@@ -31,32 +31,47 @@ unit tests that run with `npm test`."
 2. Sign in as `admin / admin123`. Show the dashboard: stat cards on top
    (totals, revenue, per-state counts), 8 seeded bookings. Use the search
    box, the status filter chips, and click a column header (Devotee, Date,
-   Amount) to sort.
+   Amount) to sort. Mention "Export CSV" and "Send reminders" on the
+   toolbar.
 3. Click "New booking", fill the form, submit: the toast confirms, the stat
    cards tick up, the new booking appears, and the activity feed shows the
    confirmation notification.
 4. Click a booking to open the details dialog: the workflow stepper shows
-   progress, and the notification history shows messages sent so far.
+   progress, the priest dropdown assigns a priest (the devotee gets a
+   WhatsApp), and the notification history shows messages sent so far.
 5. Click "Advance to ..." (in the dialog or the table). Point at the toast,
    the updated stepper and badge, the new entry in the notification history,
    and the activity feed updating.
-6. Open "WhatsApp Outbox" in the nav: chat-style bubbles per booking, newest
-   first. In demo mode the channel is `whatsapp-mock`; with Meta credentials
-   set, the same messages go out over the real Cloud API (README section).
-7. Try to advance a booking already at "Video Available": the table shows
+6. Open "Calendar" in the nav: the month view shows every puja with its
+   priest. Open "Requests", "Analytics" (CSS bar charts: status split,
+   revenue, top pujas, ratings) and "Audit" (every action logged with actor
+   and time).
+7. Open "Outbox" in the nav: chat-style bubbles per booking, newest first.
+   In demo mode the channel is `whatsapp-mock`; with Meta credentials set,
+   the same messages go out over the real Cloud API (README section).
+8. Try to advance a booking already at "Video Available": the table shows
    "Workflow complete" plus a "Watch video" link - open it: the puja video
    page plays the recording (a self-hosted sample file in this demo).
-8. Sign out, sign in as a devotee - `sneha / puja123`. The portal (`/my`)
-   shows only her bookings: live stepper, the WhatsApp messages she
-   received, and a "Watch your puja video" button on the completed one.
-   Try opening another devotee's video URL directly: a privacy notice
-   appears instead of the player. Try the admin URL `/` as a devotee: it
-   redirects back to `/my`.
-9. Optional, strong closer: `npm test` - 16 tests covering the state
-   machine, the template requirements, the database transitions (including
-   idempotency), password hashing, role scoping and the WhatsApp mock
-   fallback.
-10. Optional: show the API directly -
+9. Sign out, sign in as a devotee - `sneha / puja123`. The portal (`/my`)
+   shows only her bookings, with the green "Live" pill (auto-refresh every
+   15 seconds). Walk one booking through the customer features: pay with
+   UPI (simulator modal; with Razorpay TEST keys it opens the real test
+   checkout) and show the receipt page; watch the video and leave a 5-star
+   rating; on an upcoming booking, request a reschedule.
+10. Sign back in as admin: the reschedule request is waiting in "Requests" -
+    approve it; the date moves and the devotee gets a WhatsApp with the new
+    date. (Rejecting leaves the booking untouched.)
+11. Try opening another devotee's video or receipt URL directly: a privacy
+    notice appears. Try the admin URL `/` as a devotee: it redirects to
+    `/my`.
+12. Show dark mode from the top bar, and resize the window to phone width:
+    the nav collapses to a scrollable strip and the tables scroll.
+13. Optional, strong closer: `npm test` - 27 tests covering the state
+    machine, the template requirements, the database transitions (including
+    idempotency), priest assignment, payments (including the HMAC signature
+    check), ratings, change requests, analytics, password hashing, role
+    scoping and the WhatsApp mock fallback.
+14. Optional: show the API directly -
     `curl -X POST http://localhost:3000/api/bookings/AS-2026-0007/advance`
     (needs the admin session cookie).
 
@@ -66,32 +81,50 @@ unit tests that run with `npm test`."
 Browser (React 19, Next.js 15 App Router)
   /login           -> one sign-in page, two roles (admin team / devotee)
   /                -> admin dashboard: StatsBar, BookingsTable, ActivityFeed,
-                      BookingModal, NewBookingModal (components/)
-  /my              -> devotee portal: own bookings, stepper, messages, video
+                      BookingModal (priest assign), NewBookingModal
+  /my              -> devotee portal: live status, pay, rate, requests, video
   /video/:id       -> puja video page (private to that devotee + the team)
+  /receipt/:id     -> payment receipt (owner + team, print-friendly)
+  /calendar        -> month view: pujas + assigned priests (admin)
+  /requests        -> approve/reject queue (admin)
+  /analytics       -> charts: status, revenue, top pujas, ratings (admin)
+  /audit           -> audit log of every action (admin)
   /outbox          -> mock WhatsApp outbox (chat bubbles, admin only)
         |
         v  fetch JSON
-Next.js API routes (Node runtime) - admin routes guarded by role
+Next.js API routes (Node runtime) - guarded by role / ownership
   GET  /api/bookings?q=&status=        list + search + filter
-  POST /api/bookings                   create booking (+ confirmation notification)
-  GET  /api/bookings/:id               details + notification history
+  POST /api/bookings                   create booking (+ confirmation)
+  GET  /api/bookings/:id               details + history + priest + payment
   POST /api/bookings/:id/advance       the workflow transition
+  POST /api/bookings/:id/assign-priest priest assignment (+ notification)
+  POST /api/bookings/:id/rate          devotee rating (owner only)
+  POST /api/bookings/:id/request       devotee reschedule/cancel request
+  GET  /api/requests, POST /api/requests/:id/decide
+  POST /api/payments/order, /api/payments/confirm
+  GET  /api/priests                    priest list
+  GET  /api/bookings.csv               CSV export
+  GET  /api/cron/reminders             daily 24h reminders (cron)
+  POST /api/reminders/run              manual reminder run
   GET  /api/notifications?booking_id=  history
   GET  /api/stats                      totals for the stat cards
   POST /api/auth/login, /api/auth/logout
         |
         v
 lib/workflow.ts   state machine: the four states as one ordered list
-lib/templates.ts  one message template per state
+lib/templates.ts  message templates, one per notification kind
 lib/notify.ts     delivery: real Meta WhatsApp Cloud API when configured,
                   mock otherwise
+lib/payments.ts   Razorpay TEST order creation + HMAC signature check
 lib/auth.ts       HMAC-signed session cookie, login, role guards
 lib/password.ts   scrypt password hashing (per-user salt)
-lib/db.ts         SQLite via libSQL: schema, seed, queries, advanceBooking()
+lib/db.ts         SQLite via libSQL: schema, seed, queries, transactions,
+                  audit log, reminders
 lib/format.ts     rupee/date/time formatting helpers
 
 test/             node:test unit tests (no framework to install)
+
+Vercel cron       vercel.json -> /api/cron/reminders at 09:00 IST daily
 ```
 
 ## What to say about each key file
@@ -122,6 +155,21 @@ test/             node:test unit tests (no framework to install)
   external to run. Every admin API route starts with `adminGuard()`:
   401 when signed out, 403 for a devotee. Pages do the same check
   server-side and redirect."
+- **lib/db.ts, the feature functions** - "Every feature follows the same
+  pattern as advanceBooking: validate, mutate inside a transaction, write an
+  audit row and the notification in the same commit, deliver the WhatsApp
+  after the commit. `runDueReminders()` picks tomorrow's pujas in IST and
+  skips any booking that already has a Reminder row, so the daily cron can
+  never double-send."
+- **lib/payments.ts** - "One function creates the gateway order: with
+  Razorpay TEST keys it creates a real order over the API, without them it
+  mints a simulator order - the rest of the flow is identical. On confirm,
+  the server verifies the Razorpay HMAC signature before marking anything
+  paid, so a forged 'paid' callback is rejected."
+- **app/my/page.tsx + components/LiveRefresh.tsx** - "The portal is a
+  server component that loads only the bookings for the signed-in phone
+  number, and LiveRefresh re-fetches the server data every 15 seconds - so
+  the devotee watches the status change live while the admin works."
 - **lib/notify.ts** - "The workflow always writes the notification row in
   the same transaction as the status change, so there is a permanent record
   no matter what. Delivery happens after commit: if the Meta WhatsApp Cloud

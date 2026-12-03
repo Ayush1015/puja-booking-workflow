@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { getBooking, listNotifications } from "@/lib/db";
+import { getAssignment, getBooking, getPayment, listNotifications } from "@/lib/db";
 import { adminGuard } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// GET /api/bookings/:id  -> booking details + its notification history
+// GET /api/bookings/:id  -> booking details + notifications + priest + payment
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -20,8 +20,10 @@ export async function GET(
       { status: 404 }
     );
   }
-  return NextResponse.json({
-    booking,
-    notifications: await listNotifications(id),
-  });
+  const [notifications, assignment, payment] = await Promise.all([
+    listNotifications(id),
+    getAssignment(id),
+    getPayment(id),
+  ]);
+  return NextResponse.json({ booking, notifications, assignment, payment });
 }

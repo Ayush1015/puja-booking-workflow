@@ -1,7 +1,20 @@
 import { createClient, type Client } from "@libsql/client";
 import fs from "fs";
 import path from "path";
-import type { Booking, BookingStatus, Notification, User } from "./types";
+import type {
+  AnyStatus,
+  Assignment,
+  AuditEntry,
+  Booking,
+  BookingStatus,
+  ChangeRequest,
+  Notification,
+  NotificationKind,
+  Payment,
+  Priest,
+  Rating,
+  User,
+} from "./types";
 import { WORKFLOW, nextStatus } from "./workflow.ts";
 import { renderNotification } from "./templates.ts";
 import { hashPassword } from "./password.ts";
@@ -93,6 +106,62 @@ const SCHEMA = `
     password_hash TEXT NOT NULL,
     created_at    TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS priests (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    phone      TEXT NOT NULL,
+    specialty  TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  -- One active priest assignment per booking (re-assign = replace).
+  CREATE TABLE IF NOT EXISTS assignments (
+    booking_id  TEXT PRIMARY KEY REFERENCES bookings(id),
+    priest_id   INTEGER NOT NULL REFERENCES priests(id),
+    assigned_at TEXT NOT NULL
+  );
+
+  -- Every state change and admin/customer action, for the audit page.
+  CREATE TABLE IF NOT EXISTS audit_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    booking_id TEXT NOT NULL,
+    action     TEXT NOT NULL,
+    actor      TEXT NOT NULL,
+    details    TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS payments (
+    id                 TEXT PRIMARY KEY,
+    booking_id         TEXT NOT NULL UNIQUE REFERENCES bookings(id),
+    amount             INTEGER NOT NULL,
+    status             TEXT NOT NULL, -- "created" | "paid" | "failed"
+    method             TEXT,
+    gateway            TEXT NOT NULL, -- "razorpay" | "razorpay-test-sim"
+    gateway_order_id   TEXT,
+    gateway_payment_id TEXT,
+    created_at         TEXT NOT NULL,
+    paid_at            TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS ratings (
+    booking_id TEXT PRIMARY KEY REFERENCES bookings(id),
+    stars      INTEGER NOT NULL,
+    comment    TEXT,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS requests (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    booking_id  TEXT NOT NULL REFERENCES bookings(id),
+    type        TEXT NOT NULL, -- "reschedule" | "cancel"
+    new_date    TEXT,
+    reason      TEXT,
+    status      TEXT NOT NULL DEFAULT 'pending', -- pending|approved|rejected
+    created_at  TEXT NOT NULL,
+    resolved_at TEXT
+  );
 `;
 
 interface SeedRow {
@@ -182,6 +251,26 @@ async function seedUsersIfEmpty(db: Client): Promise<void> {
   );
 }
 
+const SEED_PRIESTS: { name: string; phone: string; specialty: string }[] = [
+  { name: "Raghav Shastri",  phone: "+919801234567", specialty: "Vedic rituals, Rudrabhishek" },
+  { name: "Meera Bhat",      phone: "+919812345678", specialty: "Satyanarayan & Griha Pravesh" },
+  { name: "Kedar Joglekar", phone: "+919823456789", specialty: "Navagraha Shanti, Jaap" },
+  { name: "Savita Kulkarni", phone: "+919834567890", specialty: "Durga path, Chandi homa" },
+];
+
+async function seedPriestsIfEmpty(db: Client): Promise<void> {
+  const count = await db.execute("SELECT COUNT(*) AS n FROM priests");
+  if (Number(count.rows[0].n) > 0) return;
+  const now = new Date().toISOString();
+  await db.batch(
+    SEED_PRIESTS.map((p) => ({
+      sql: "INSERT INTO priests (name, phone, specialty, created_at) VALUES (?, ?, ?, ?)",
+      args: [p.name, p.phone, p.specialty, now],
+    })),
+    "write"
+  );
+}
+
 export function getDb(): Promise<Client> {
   if (!globalForDb.__dbp) {
     globalForDb.__dbp = (async () => {
@@ -195,6 +284,7 @@ export function getDb(): Promise<Client> {
       await db.executeMultiple(SCHEMA);
       await seedIfEmpty(db);
       await seedUsersIfEmpty(db);
+      await seedPriestsIfEmpty(db);
       return db;
     })();
   }
@@ -371,7 +461,10 @@ export async function createBooking(input: {
  * UNIQUE(booking_id, status), so a duplicate click or retry can never skip a
  * state or send the same message twice.
  */
-export async function advanceBooking(id: string): Promise<{
+export async function advanceBooking(
+  id: string,
+  actor: string = "admin"
+): Promise<{
   booking: Booking;
   notification: Notification;
 }> {
@@ -423,6 +516,11 @@ export async function advanceBooking(id: string): Promise<{
       args: [Number(insert.lastInsertRowid)],
     });
 
+    await tx.execute({
+      sql: "INSERT INTO audit_log (booking_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
+      args: [id, "advance", actor, `${booking.status} -> ${next}`, now],
+    });
+
     await tx.commit();
     // Deliver after commit: network I/O never blocks the workflow, and a
     // WhatsApp failure can never roll back a confirmed status change.
@@ -435,4 +533,696 @@ export async function advanceBooking(id: string): Promise<{
     await tx.rollback();
     throw err;
   }
+}
+
+// ---------------------------------------------------------------- mappers
+
+function toPriest(row: Record<string, unknown>): Priest {
+  return {
+    id: Number(row.id),
+    name: String(row.name),
+    phone: String(row.phone),
+    specialty: String(row.specialty),
+    created_at: String(row.created_at),
+  };
+}
+
+function toAudit(row: Record<string, unknown>): AuditEntry {
+  return {
+    id: Number(row.id),
+    booking_id: String(row.booking_id),
+    action: String(row.action),
+    actor: String(row.actor),
+    details: String(row.details),
+    created_at: String(row.created_at),
+  };
+}
+
+function toPayment(row: Record<string, unknown>): Payment {
+  return {
+    id: String(row.id),
+    booking_id: String(row.booking_id),
+    amount: Number(row.amount),
+    status: row.status as Payment["status"],
+    method: row.method === null ? null : String(row.method),
+    gateway: String(row.gateway),
+    gateway_order_id:
+      row.gateway_order_id === null ? null : String(row.gateway_order_id),
+    gateway_payment_id:
+      row.gateway_payment_id === null ? null : String(row.gateway_payment_id),
+    created_at: String(row.created_at),
+    paid_at: row.paid_at === null ? null : String(row.paid_at),
+  };
+}
+
+function toRequest(row: Record<string, unknown>): ChangeRequest {
+  return {
+    id: Number(row.id),
+    booking_id: String(row.booking_id),
+    type: row.type as ChangeRequest["type"],
+    new_date: row.new_date === null ? null : String(row.new_date),
+    reason: row.reason === null ? null : String(row.reason),
+    status: row.status as ChangeRequest["status"],
+    created_at: String(row.created_at),
+    resolved_at: row.resolved_at === null ? null : String(row.resolved_at),
+    devotee_name:
+      row.devotee_name === undefined || row.devotee_name === null
+        ? undefined
+        : String(row.devotee_name),
+    puja_name:
+      row.puja_name === undefined || row.puja_name === null
+        ? undefined
+        : String(row.puja_name),
+    booking_date:
+      row.booking_date === undefined || row.booking_date === null
+        ? undefined
+        : String(row.booking_date),
+  };
+}
+
+// Small shared helper: record a notification row and deliver it after the
+// surrounding write has committed. UNIQUE(booking_id, status) keeps every
+// kind idempotent per booking.
+async function recordNotification(
+  db: Client,
+  booking: Booking,
+  kind: NotificationKind,
+  extra?: Parameters<typeof renderNotification>[2],
+  tx?: Awaited<ReturnType<Client["transaction"]>>
+): Promise<Notification | null> {
+  const now = new Date().toISOString();
+  const message = renderNotification(booking, kind, extra);
+  const runner = tx ?? db;
+  const insert = await runner.execute({
+    sql: `INSERT OR IGNORE INTO notifications (booking_id, status, channel, recipient_phone, message, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)`,
+    args: [booking.id, kind, CHANNEL, booking.phone, message, now],
+  });
+  if (Number(insert.rowsAffected) !== 1) return null; // already recorded
+  const row = await runner.execute({
+    sql: "SELECT * FROM notifications WHERE id = ?",
+    args: [Number(insert.lastInsertRowid)],
+  });
+  const notification = toNotification(
+    row.rows[0] as unknown as Record<string, unknown>
+  );
+  if (tx) return notification; // caller delivers after commit
+  return deliver(db, notification);
+}
+
+// ---------------------------------------------------------------- priests
+
+export async function listPriests(): Promise<Priest[]> {
+  const db = await getDb();
+  const result = await db.execute("SELECT * FROM priests ORDER BY name ASC");
+  return result.rows.map((r) => toPriest(r as unknown as Record<string, unknown>));
+}
+
+/** booking_id -> assigned priest name, for list/calendar views. */
+export async function getAssignmentMap(): Promise<Record<string, string>> {
+  const db = await getDb();
+  const result = await db.execute(
+    `SELECT a.booking_id AS booking_id, p.name AS priest_name
+     FROM assignments a JOIN priests p ON p.id = a.priest_id`
+  );
+  const map: Record<string, string> = {};
+  for (const r of result.rows) {
+    map[String((r as unknown as Record<string, unknown>).booking_id)] = String(
+      (r as unknown as Record<string, unknown>).priest_name
+    );
+  }
+  return map;
+}
+
+export async function getAssignment(
+  bookingId: string
+): Promise<Assignment | null> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT a.booking_id AS booking_id, a.priest_id AS priest_id,
+                 a.assigned_at AS assigned_at, p.name AS priest_name
+          FROM assignments a JOIN priests p ON p.id = a.priest_id
+          WHERE a.booking_id = ?`,
+    args: [bookingId],
+  });
+  const row = result.rows[0] as unknown as Record<string, unknown> | undefined;
+  if (!row) return null;
+  return {
+    booking_id: String(row.booking_id),
+    priest_id: Number(row.priest_id),
+    assigned_at: String(row.assigned_at),
+    priest_name: String(row.priest_name),
+  };
+}
+
+/** Assign (or re-assign) a priest: assignment + audit + devotee message. */
+export async function assignPriest(
+  bookingId: string,
+  priestId: number,
+  actor: string
+): Promise<Assignment> {
+  const db = await getDb();
+  const booking = await getBooking(bookingId);
+  if (!booking) throw new WorkflowError(404, `Booking ${bookingId} not found`);
+  const priest = await db.execute({
+    sql: "SELECT * FROM priests WHERE id = ?",
+    args: [priestId],
+  });
+  if (priest.rows.length === 0)
+    throw new WorkflowError(404, `Priest ${priestId} not found`);
+  const priestName = String(
+    (priest.rows[0] as unknown as Record<string, unknown>).name
+  );
+
+  const now = new Date().toISOString();
+  const tx = await db.transaction("write");
+  let pending: Notification | null = null;
+  try {
+    await tx.execute({
+      sql: `INSERT INTO assignments (booking_id, priest_id, assigned_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT (booking_id) DO UPDATE SET priest_id = excluded.priest_id, assigned_at = excluded.assigned_at`,
+      args: [bookingId, priestId, now],
+    });
+    await tx.execute({
+      sql: "INSERT INTO audit_log (booking_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
+      args: [bookingId, "assign-priest", actor, `Assigned ${priestName}`, now],
+    });
+    pending = await recordNotification(
+      db,
+      booking,
+      "Priest Assigned",
+      { priest_name: priestName },
+      tx
+    );
+    await tx.commit();
+  } catch (err) {
+    await tx.rollback();
+    throw err;
+  }
+  if (pending) await deliver(db, pending);
+  return {
+    booking_id: bookingId,
+    priest_id: priestId,
+    assigned_at: now,
+    priest_name: priestName,
+  };
+}
+
+// ---------------------------------------------------------------- audit
+
+export async function listAudit(limit = 100): Promise<AuditEntry[]> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: "SELECT * FROM audit_log ORDER BY id DESC LIMIT ?",
+    args: [limit],
+  });
+  return result.rows.map((r) => toAudit(r as unknown as Record<string, unknown>));
+}
+
+// ---------------------------------------------------------------- payments
+
+export async function getPayment(bookingId: string): Promise<Payment | null> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: "SELECT * FROM payments WHERE booking_id = ?",
+    args: [bookingId],
+  });
+  const row = result.rows[0];
+  return row ? toPayment(row as unknown as Record<string, unknown>) : null;
+}
+
+/** booking_id -> payment, for list views. */
+export async function getPaymentMap(): Promise<Record<string, Payment>> {
+  const db = await getDb();
+  const result = await db.execute("SELECT * FROM payments");
+  const map: Record<string, Payment> = {};
+  for (const r of result.rows) {
+    const p = toPayment(r as unknown as Record<string, unknown>);
+    map[p.booking_id] = p;
+  }
+  return map;
+}
+
+/**
+ * Start a payment for a booking: store the row, then create the gateway
+ * order (real Razorpay when keys are configured, simulator otherwise).
+ * One payment per booking (UNIQUE); an existing "created" payment is reused.
+ */
+export async function startPayment(
+  bookingId: string,
+  createOrder: (b: Booking) => Promise<{
+    gateway: string;
+    orderId: string;
+    keyId: string | null;
+  }>
+): Promise<{ payment: Payment; keyId: string | null; reused: boolean }> {
+  const db = await getDb();
+  const booking = await getBooking(bookingId);
+  if (!booking) throw new WorkflowError(404, `Booking ${bookingId} not found`);
+  if (booking.status === "Cancelled")
+    throw new WorkflowError(409, `Booking ${bookingId} is cancelled`);
+
+  const existing = await getPayment(bookingId);
+  if (existing?.status === "paid")
+    throw new WorkflowError(409, `Booking ${bookingId} is already paid`);
+  if (existing?.status === "created") {
+    return { payment: existing, keyId: process.env.RAZORPAY_KEY_ID ?? null, reused: true };
+  }
+
+  const order = await createOrder(booking);
+  const now = new Date().toISOString();
+  const id = `pay_${cryptoRandom()}`;
+  await db.execute({
+    sql: `INSERT INTO payments (id, booking_id, amount, status, method, gateway, gateway_order_id, created_at)
+          VALUES (?, ?, ?, 'created', NULL, ?, ?, ?)`,
+    args: [id, bookingId, booking.amount, order.gateway, order.orderId, now],
+  });
+  const payment = (await getPayment(bookingId))!;
+  return { payment, keyId: order.keyId, reused: false };
+}
+
+function cryptoRandom(): string {
+  // URL-safe id fragment (no crypto import needed in the browser bundle).
+  return (
+    Math.random().toString(36).slice(2, 10) +
+    Math.random().toString(36).slice(2, 10)
+  );
+}
+
+/** Mark a payment paid: row + audit + receipt notification to the devotee. */
+export async function markPaymentPaid(
+  bookingId: string,
+  input: { method: string; gatewayPaymentId: string },
+  actor: string
+): Promise<Payment> {
+  const db = await getDb();
+  const booking = await getBooking(bookingId);
+  if (!booking) throw new WorkflowError(404, `Booking ${bookingId} not found`);
+  const payment = await getPayment(bookingId);
+  if (!payment) throw new WorkflowError(404, "No payment started for this booking");
+  if (payment.status === "paid") return payment;
+
+  const now = new Date().toISOString();
+  const tx = await db.transaction("write");
+  let pending: Notification | null = null;
+  try {
+    const upd = await tx.execute({
+      sql: `UPDATE payments SET status = 'paid', method = ?, gateway_payment_id = ?, paid_at = ?
+            WHERE booking_id = ? AND status = 'created'`,
+      args: [input.method, input.gatewayPaymentId, now, bookingId],
+    });
+    if (Number(upd.rowsAffected) !== 1)
+      throw new WorkflowError(409, "Payment state changed; refresh and retry");
+    await tx.execute({
+      sql: "INSERT INTO audit_log (booking_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
+      args: [
+        bookingId,
+        "payment",
+        actor,
+        `Paid Rs ${payment.amount.toLocaleString("en-IN")} via ${input.method} (${payment.gateway})`,
+        now,
+      ],
+    });
+    pending = await recordNotification(
+      db,
+      booking,
+      "Payment Received",
+      { amount: payment.amount },
+      tx
+    );
+    await tx.commit();
+  } catch (err) {
+    await tx.rollback();
+    throw err;
+  }
+  if (pending) await deliver(db, pending);
+  return (await getPayment(bookingId))!;
+}
+
+// ---------------------------------------------------------------- ratings
+
+export async function getRating(bookingId: string): Promise<Rating | null> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: "SELECT * FROM ratings WHERE booking_id = ?",
+    args: [bookingId],
+  });
+  const row = result.rows[0] as unknown as Record<string, unknown> | undefined;
+  if (!row) return null;
+  return {
+    booking_id: String(row.booking_id),
+    stars: Number(row.stars),
+    comment: row.comment === null ? null : String(row.comment),
+    created_at: String(row.created_at),
+  };
+}
+
+export async function getRatingMap(): Promise<Record<string, Rating>> {
+  const db = await getDb();
+  const result = await db.execute("SELECT * FROM ratings");
+  const map: Record<string, Rating> = {};
+  for (const r of result.rows) {
+    const row = r as unknown as Record<string, unknown>;
+    map[String(row.booking_id)] = {
+      booking_id: String(row.booking_id),
+      stars: Number(row.stars),
+      comment: row.comment === null ? null : String(row.comment),
+      created_at: String(row.created_at),
+    };
+  }
+  return map;
+}
+
+/** A devotee rates their completed puja (once the video is available). */
+export async function rateBooking(
+  bookingId: string,
+  stars: number,
+  comment: string | null,
+  actor: string
+): Promise<Rating> {
+  const db = await getDb();
+  const booking = await getBooking(bookingId);
+  if (!booking) throw new WorkflowError(404, `Booking ${bookingId} not found`);
+  if (booking.status !== "Video Available")
+    throw new WorkflowError(
+      409,
+      "You can rate once the puja video is available"
+    );
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5)
+    throw new WorkflowError(400, "Stars must be 1-5");
+  if (await getRating(bookingId))
+    throw new WorkflowError(409, "This booking is already rated");
+
+  const now = new Date().toISOString();
+  await db.batch([
+    {
+      sql: "INSERT INTO ratings (booking_id, stars, comment, created_at) VALUES (?, ?, ?, ?)",
+      args: [bookingId, stars, comment, now],
+    },
+    {
+      sql: "INSERT INTO audit_log (booking_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
+      args: [bookingId, "rating", actor, `Rated ${stars}/5`, now],
+    },
+  ]);
+  return { booking_id: bookingId, stars, comment, created_at: now };
+}
+
+// ---------------------------------------------------------------- requests
+
+export async function createChangeRequest(
+  bookingId: string,
+  type: ChangeRequest["type"],
+  input: { new_date?: string | null; reason?: string | null },
+  actor: string
+): Promise<ChangeRequest> {
+  const db = await getDb();
+  const booking = await getBooking(bookingId);
+  if (!booking) throw new WorkflowError(404, `Booking ${bookingId} not found`);
+  if (booking.status === "Cancelled")
+    throw new WorkflowError(409, `Booking ${bookingId} is already cancelled`);
+  if (booking.status === "Video Available")
+    throw new WorkflowError(409, "This puja is already complete");
+  if (type === "reschedule") {
+    if (!input.new_date || !/^\d{4}-\d{2}-\d{2}$/.test(input.new_date))
+      throw new WorkflowError(400, "A new date (yyyy-mm-dd) is required");
+  }
+  const dup = await db.execute({
+    sql: "SELECT COUNT(*) AS n FROM requests WHERE booking_id = ? AND status = 'pending'",
+    args: [bookingId],
+  });
+  if (Number(dup.rows[0].n) > 0)
+    throw new WorkflowError(409, "A request is already pending for this booking");
+
+  const now = new Date().toISOString();
+  const insert = await db.execute({
+    sql: `INSERT INTO requests (booking_id, type, new_date, reason, status, created_at)
+          VALUES (?, ?, ?, ?, 'pending', ?)`,
+    args: [bookingId, type, input.new_date ?? null, input.reason ?? null, now],
+  });
+  await db.execute({
+    sql: "INSERT INTO audit_log (booking_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
+    args: [
+      bookingId,
+      "request",
+      actor,
+      type === "reschedule"
+        ? `Requested reschedule to ${input.new_date}`
+        : "Requested cancellation",
+      now,
+    ],
+  });
+  const row = await db.execute({
+    sql: "SELECT * FROM requests WHERE id = ?",
+    args: [Number(insert.lastInsertRowid)],
+  });
+  return toRequest(row.rows[0] as unknown as Record<string, unknown>);
+}
+
+export async function listChangeRequests(
+  status?: ChangeRequest["status"]
+): Promise<ChangeRequest[]> {
+  const db = await getDb();
+  const where = status ? "WHERE r.status = ?" : "";
+  const args = status ? [status] : [];
+  const result = await db.execute({
+    sql: `SELECT r.*, b.devotee_name AS devotee_name, b.puja_name AS puja_name,
+                 b.booking_date AS booking_date
+          FROM requests r JOIN bookings b ON b.id = r.booking_id
+          ${where}
+          ORDER BY r.id DESC LIMIT 100`,
+    args,
+  });
+  return result.rows.map((r) => toRequest(r as unknown as Record<string, unknown>));
+}
+
+export async function getRequestsForBookings(
+  bookingIds: string[]
+): Promise<Record<string, ChangeRequest>> {
+  const db = await getDb();
+  const map: Record<string, ChangeRequest> = {};
+  for (const id of bookingIds) {
+    const result = await db.execute({
+      sql: "SELECT * FROM requests WHERE booking_id = ? ORDER BY id DESC LIMIT 1",
+      args: [id],
+    });
+    if (result.rows[0])
+      map[id] = toRequest(result.rows[0] as unknown as Record<string, unknown>);
+  }
+  return map;
+}
+
+/**
+ * Approve or reject a pending request. An approved reschedule moves the
+ * puja date; an approved cancellation takes the booking out of the workflow.
+ * Both notify the devotee and write the audit log, atomically.
+ */
+export async function decideChangeRequest(
+  requestId: number,
+  decision: "approved" | "rejected",
+  actor: string
+): Promise<ChangeRequest> {
+  const db = await getDb();
+  const tx = await db.transaction("write");
+  const pending: Notification[] = [];
+  try {
+    const cur = await tx.execute({
+      sql: "SELECT * FROM requests WHERE id = ?",
+      args: [requestId],
+    });
+    if (cur.rows.length === 0)
+      throw new WorkflowError(404, `Request ${requestId} not found`);
+    const req = toRequest(cur.rows[0] as unknown as Record<string, unknown>);
+    if (req.status !== "pending")
+      throw new WorkflowError(409, `Request ${requestId} is already ${req.status}`);
+
+    const brow = await tx.execute({
+      sql: "SELECT * FROM bookings WHERE id = ?",
+      args: [req.booking_id],
+    });
+    const booking = toBooking(brow.rows[0] as unknown as Record<string, unknown>);
+
+    const now = new Date().toISOString();
+    await tx.execute({
+      sql: "UPDATE requests SET status = ?, resolved_at = ? WHERE id = ? AND status = 'pending'",
+      args: [decision, now, requestId],
+    });
+
+    let details = `${decision === "approved" ? "Approved" : "Rejected"} ${req.type} request`;
+    if (decision === "approved" && req.type === "reschedule" && req.new_date) {
+      await tx.execute({
+        sql: "UPDATE bookings SET booking_date = ?, updated_at = ? WHERE id = ?",
+        args: [req.new_date, now, req.booking_id],
+      });
+      details = `Rescheduled to ${req.new_date}`;
+      const n = await recordNotification(
+        db,
+        { ...booking, booking_date: req.new_date },
+        "Booking Rescheduled",
+        { new_date: req.new_date },
+        tx
+      );
+      if (n) pending.push(n);
+    }
+    if (decision === "approved" && req.type === "cancel") {
+      await tx.execute({
+        sql: "UPDATE bookings SET status = 'Cancelled', updated_at = ? WHERE id = ?",
+        args: [now, req.booking_id],
+      });
+      details = "Booking cancelled";
+      const n = await recordNotification(db, booking, "Booking Cancelled", undefined, tx);
+      if (n) pending.push(n);
+    }
+    await tx.execute({
+      sql: "INSERT INTO audit_log (booking_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
+      args: [req.booking_id, "request-decision", actor, details, now],
+    });
+    await tx.commit();
+    return { ...req, status: decision, resolved_at: now };
+  } catch (err) {
+    await tx.rollback();
+    throw err;
+  } finally {
+    if (pending.length > 0) {
+      for (const n of pending) await deliver(db, n);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- analytics
+
+export interface Analytics {
+  byStatus: Record<string, number>;
+  revenueByDay: { date: string; amount: number }[];
+  topPujas: { puja_name: string; count: number; revenue: number }[];
+  payments: { collected: number; pending: number; collectedAmount: number };
+  ratings: { average: number | null; count: number };
+  upcomingWeek: number;
+}
+
+export async function getAnalytics(): Promise<Analytics> {
+  const db = await getDb();
+
+  const byStatusRows = await db.execute(
+    "SELECT status, COUNT(*) AS n FROM bookings GROUP BY status"
+  );
+  const byStatus: Record<string, number> = {};
+  for (const r of byStatusRows.rows)
+    byStatus[String((r as unknown as Record<string, unknown>).status)] = Number(
+      (r as unknown as Record<string, unknown>).n
+    );
+
+  const revRows = await db.execute(
+    `SELECT booking_date AS d, SUM(amount) AS amt FROM bookings
+     WHERE status != 'Cancelled' GROUP BY booking_date ORDER BY booking_date ASC`
+  );
+  const revenueByDay = revRows.rows.map((r) => ({
+    date: String((r as unknown as Record<string, unknown>).d),
+    amount: Number((r as unknown as Record<string, unknown>).amt),
+  }));
+
+  const topRows = await db.execute(
+    `SELECT puja_name, COUNT(*) AS n, SUM(amount) AS amt FROM bookings
+     WHERE status != 'Cancelled' GROUP BY puja_name ORDER BY amt DESC LIMIT 5`
+  );
+  const topPujas = topRows.rows.map((r) => ({
+    puja_name: String((r as unknown as Record<string, unknown>).puja_name),
+    count: Number((r as unknown as Record<string, unknown>).n),
+    revenue: Number((r as unknown as Record<string, unknown>).amt),
+  }));
+
+  const payRows = await db.execute(
+    `SELECT status, COUNT(*) AS n, COALESCE(SUM(amount),0) AS amt FROM payments GROUP BY status`
+  );
+  let collected = 0;
+  let pending = 0;
+  let collectedAmount = 0;
+  for (const r of payRows.rows) {
+    const row = r as unknown as Record<string, unknown>;
+    if (String(row.status) === "paid") {
+      collected = Number(row.n);
+      collectedAmount = Number(row.amt);
+    } else pending += Number(row.n);
+  }
+
+  const ratingRows = await db.execute(
+    "SELECT AVG(stars) AS avg_stars, COUNT(*) AS n FROM ratings"
+  );
+  const avgRaw = (ratingRows.rows[0] as unknown as Record<string, unknown>)
+    .avg_stars;
+  const ratings = {
+    average: avgRaw === null ? null : Math.round(Number(avgRaw) * 10) / 10,
+    count: Number(
+      (ratingRows.rows[0] as unknown as Record<string, unknown>).n
+    ),
+  };
+
+  const week = await db.execute(
+    `SELECT COUNT(*) AS n FROM bookings
+     WHERE status != 'Cancelled' AND booking_date >= date('now') AND booking_date <= date('now', '+7 days')`
+  );
+
+  return {
+    byStatus,
+    revenueByDay,
+    topPujas,
+    payments: { collected, pending, collectedAmount },
+    ratings,
+    upcomingWeek: Number((week.rows[0] as unknown as Record<string, unknown>).n),
+  };
+}
+
+// ---------------------------------------------------------------- reminders
+
+/**
+ * Send the 24-hour reminder for every active booking scheduled for tomorrow
+ * (IST). Idempotent: UNIQUE(booking_id, status) means each booking gets the
+ * "Reminder" message exactly once, however often this runs. Returns the
+ * bookings reminded in this run.
+ */
+export async function runDueReminders(): Promise<Booking[]> {
+  const db = await getDb();
+  // "Tomorrow" in IST (UTC+5:30, no DST).
+  const tomorrowIst = new Date(Date.now() + (24 * 60 + 330) * 60_000)
+    .toISOString()
+    .slice(0, 10);
+  const due = await db.execute({
+    sql: `SELECT * FROM bookings
+          WHERE booking_date = ? AND status != 'Cancelled' AND status != 'Video Available'`,
+    args: [tomorrowIst],
+  });
+  const reminded: Booking[] = [];
+  for (const r of due.rows) {
+    const booking = toBooking(r as unknown as Record<string, unknown>);
+    const n = await recordNotification(db, booking, "Reminder");
+    if (n) reminded.push(booking);
+  }
+  return reminded;
+}
+
+// ---------------------------------------------------------------- CSV
+
+/** All bookings joined with payment status, for the admin CSV export. */
+export async function listBookingsForExport(): Promise<
+  (Booking & { payment_status: string; priest_name: string })[]
+> {
+  const db = await getDb();
+  const result = await db.execute(
+    `SELECT b.*,
+            COALESCE(p.status, 'unpaid') AS payment_status,
+            COALESCE(pr.name, '') AS priest_name
+     FROM bookings b
+     LEFT JOIN payments p ON p.booking_id = b.id
+     LEFT JOIN assignments a ON a.booking_id = b.id
+     LEFT JOIN priests pr ON pr.id = a.priest_id
+     ORDER BY b.booking_date ASC, b.id ASC`
+  );
+  return result.rows.map((r) => {
+    const row = r as unknown as Record<string, unknown>;
+    return {
+      ...toBooking(row),
+      payment_status: String(row.payment_status),
+      priest_name: String(row.priest_name),
+    };
+  });
 }

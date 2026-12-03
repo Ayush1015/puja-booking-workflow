@@ -54,6 +54,41 @@ The puja video itself lives at `/video/<booking-id>`: an in-app page that
 plays the booking's recording (a self-hosted sample file in this demo). The
 "Video Available" WhatsApp message links straight to it.
 
+## Extended features
+
+- **Priest assignment + schedule calendar** - four seeded priests; assign one
+  from the booking dialog (devotee is notified on WhatsApp), and see every
+  puja with its priest on the month calendar at `/calendar`.
+- **Payments (Razorpay TEST / UPI simulator)** - devotees pay from `/my`.
+  With `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` set, the real Razorpay
+  checkout opens in TEST mode (signature verified server-side); without keys
+  a clearly-labelled simulator keeps the whole flow demoable. A paid booking
+  gets a print-friendly receipt at `/receipt/<booking-id>` and a WhatsApp
+  confirmation.
+- **Analytics** - `/analytics`: revenue, per-state counts, top pujas,
+  payment collection and average rating, rendered as CSS bar charts.
+- **Audit log** - every status advance, priest assignment, payment, rating
+  and request decision is written to `audit_log` and browsable at `/audit`.
+- **Live status updates** - the devotee portal re-fetches every 15 seconds
+  (green "Live" pill), so status changes and new WhatsApp messages appear
+  without a refresh.
+- **Ratings and feedback** - once the video is available, the devotee leaves
+  1-5 stars and a comment (one rating per booking).
+- **Reschedule / cancel requests** - devotees request a new date or a
+  cancellation from `/my`; the team approves or rejects from `/requests`,
+  which applies the change and WhatsApps the devotee the outcome.
+- **24-hour reminders** - `runDueReminders()` sends a WhatsApp reminder for
+  tomorrow's pujas. It runs automatically via a daily Vercel cron
+  (`/api/cron/reminders`, 09:00 IST) and can be triggered by hand from the
+  dashboard ("Send reminders" button). Idempotent - a booking is never
+  reminded twice.
+- **CSV export** - "Export CSV" on the dashboard downloads all bookings
+  (with priest and payment status) from `/api/bookings.csv`.
+- **Mobile-friendly + dark mode** - responsive layout down to phone widths
+  (collapsible nav, scrollable tables, compact calendar) and a dark theme
+  toggled from the top bar, saved in `localStorage` with an OS-preference
+  default and no flash of the wrong theme on load.
+
 ## Quality-of-life features
 
 - **Stat cards** - total bookings, revenue and per-state counts
@@ -71,7 +106,7 @@ plays the booking's recording (a self-hosted sample file in this demo). The
 - **Loading states and feedback** - skeleton cards/rows while fetching,
   toast messages for every success and error, Esc/backdrop to close dialogs,
   visible focus styles.
-- **Unit tests** - `npm test` runs 16 tests over the state machine, the
+- **Unit tests** - `npm test` runs 27 tests over the state machine, the
   templates, the data layer (including the idempotency guarantees), auth and
   the delivery fallback - using Node's built-in test runner, no framework to
   install.
@@ -117,6 +152,14 @@ variables:
 Without the Turso variables the app falls back to the local SQLite file,
 which is exactly what you want for local development.
 
+## Payments: real Razorpay TEST keys
+
+Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (test-mode keys from the
+Razorpay dashboard) as Vercel env vars and redeploy. The devotee checkout
+then opens the real Razorpay UI in TEST mode - no real money moves - and the
+server verifies the payment signature before marking the booking paid.
+Without the keys, the built-in simulator runs the same flow locally.
+
 ## Going live with real WhatsApp
 
 By default every notification is stored with channel `whatsapp-mock` and no
@@ -149,11 +192,23 @@ comes from a Meta system user when needed.
 | POST | `/api/bookings/:id/advance` | Move one step forward; returns updated booking + the notification created |
 | GET | `/api/notifications?booking_id=` | Notification history (all, or one booking) |
 | GET | `/api/stats` | Totals for the stat cards |
+| GET | `/api/priests` | List priests |
+| POST | `/api/bookings/:id/assign-priest` | Assign a priest (admin); notifies the devotee |
+| POST | `/api/bookings/:id/rate` | Devotee rates a completed puja (1-5 + comment) |
+| POST | `/api/bookings/:id/request` | Devotee requests reschedule/cancel |
+| GET | `/api/requests` | Admin queue of change requests |
+| POST | `/api/requests/:id/decide` | Approve/reject; applies the change + notifies |
+| POST | `/api/payments/order` | Start a payment (real Razorpay order or simulator) |
+| POST | `/api/payments/confirm` | Confirm payment (signature-checked when real) |
+| GET | `/api/bookings.csv` | CSV export of all bookings |
+| GET | `/api/cron/reminders` | Daily cron: 24h reminders (bearer `CRON_SECRET` or admin) |
+| POST | `/api/reminders/run` | Manually send due reminders (admin) |
 | POST | `/api/auth/login` | Verify credentials, set the session cookie |
 | POST | `/api/auth/logout` | Clear the session cookie |
 
-All `/api/bookings`, `/api/notifications` and `/api/stats` routes require an
-admin session (`401` signed out, `403` for customers).
+All admin routes require an admin session (`401` signed out, `403` for
+customers). Devotee routes (`rate`, `request`, `payments`, receipt) require
+the booking owner's session.
 
 Example:
 
@@ -170,27 +225,43 @@ concurrent change), `400` invalid create payload.
 app/
   page.tsx                Admin dashboard guard -> components/Dashboard.tsx
   login/page.tsx          Shared sign-in for both roles
-  my/page.tsx             Devotee portal (own bookings, status, messages, video)
+  my/page.tsx             Devotee portal (status, pay, rate, requests, video)
   video/[id]/page.tsx     Puja video page (private to the devotee + team)
+  receipt/[bookingId]/    Print-friendly payment receipt (owner + team)
+  calendar/page.tsx       Month calendar: pujas + assigned priests
+  requests/page.tsx       Admin approve/reject queue
+  analytics/page.tsx      Charts: status, revenue, top pujas, ratings
+  audit/page.tsx          Audit log of every admin/system action
   outbox/page.tsx         Mock WhatsApp outbox guard -> components/Outbox.tsx
-  api/bookings/...        REST endpoints (list/create, details, advance)
+  api/bookings/...        Bookings, advance, assign-priest, rate, request
+  api/payments/...        Payment order + confirm
+  api/requests/...        Change-request queue + decide
+  api/priests/...         Priest list
+  api/cron/...            Daily reminders cron
+  api/reminders/...       Manual reminder run
   api/notifications/...   Notification history endpoint
   api/stats/...           Dashboard totals endpoint
   api/auth/...            Login / logout endpoints
 components/
   Dashboard.tsx           Admin dashboard (table, dialogs, stats, activity)
   BookingsTable.tsx       Sortable table with advance + watch-video actions
-  BookingModal.tsx        Details dialog: stepper, facts, history, advance
+  BookingModal.tsx        Details dialog: stepper, priest assign, history
   NewBookingModal.tsx     Validated create-booking form
   Outbox.tsx              WhatsApp-style outbox (chat bubbles)
+  LiveRefresh.tsx         15s auto-refresh pill for the devotee portal
+  PaySection.tsx          UPI payment (real Razorpay checkout or simulator)
+  RateCard.tsx            Star rating + feedback form
+  RequestSection.tsx      Devotee reschedule/cancel controls
+  RequestList.tsx         Admin approve/reject cards
   StatsBar.tsx, ActivityFeed.tsx, StatusBadge.tsx, Toast.tsx, UserMenu.tsx
 lib/
   workflow.ts             The state machine (ordered states, nextStatus)
-  templates.ts            Notification templates (one per state)
+  templates.ts            Notification templates (all 9 kinds)
   notify.ts               Delivery: real WhatsApp Cloud API or mock fallback
+  payments.ts             Razorpay TEST order creation + signature check
   auth.ts                 Sessions (HMAC cookie), login, role guards
   password.ts             scrypt password hashing
-  db.ts                   SQLite schema, seed data, queries, advanceBooking()
+  db.ts                   SQLite schema, seed data, queries, transactions
   format.ts               ₹/date/time formatting helpers
   types.ts                Shared domain types
 public/videos/            Sample puja recording for the video page
@@ -199,6 +270,7 @@ test/
   templates.test.ts       Template requirements (name, puja, booking ID, links)
   db.test.ts              Data layer, incl. full chain + 409/404 + idempotency
   auth.test.ts            Password hashing, seeded roles, portal scoping, mock fallback
+  features.test.ts        Priests, payments, ratings, requests, analytics, CSV
 screenshots/              UI screenshots (dashboard, dialogs, outbox)
 ```
 
