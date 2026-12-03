@@ -1,6 +1,8 @@
 :root {
   --saffron: #e07b00;
   --saffron-dark: #b86200;
+  --maroon: #7b1e1e;
+  --gold: #c9a227;
   --ink: #242424;
   --muted: #6b7280;
   --line: #e5e7eb;
@@ -9,6 +11,10 @@
   --card: #ffffff;
   --wa-bubble: #dcf8c6;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --font-display: "Yatra One", Georgia, "Times New Roman", serif;
+  /* Rangoli-inspired diamond motif, drawn as a tiny inline SVG so it works
+     offline and in both themes. */
+  --rangoli: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cg fill='none' stroke='%23c9a227' stroke-opacity='0.16'%3E%3Cpath d='M24 4 44 24 24 44 4 24Z'/%3E%3Ccircle cx='24' cy='24' r='3'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 * {
@@ -18,6 +24,7 @@
 body {
   margin: 0;
   background: var(--bg);
+  background-image: var(--rangoli);
   color: var(--ink);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
     Arial, sans-serif;
@@ -122,6 +129,19 @@ body {
   z-index: 10;
 }
 
+/* Maroon - saffron - gold temple-banner strip along the very top. */
+.topbar::before {
+  content: "";
+  display: block;
+  height: 4px;
+  background: linear-gradient(
+    90deg,
+    var(--maroon) 0%,
+    var(--saffron) 45%,
+    var(--gold) 100%
+  );
+}
+
 .topbar-inner {
   max-width: 1180px;
   margin: 0 auto;
@@ -144,8 +164,11 @@ body {
 }
 
 .brand-name {
-  font-weight: 700;
-  color: var(--saffron-dark);
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 19px;
+  letter-spacing: 0.3px;
+  color: var(--maroon);
 }
 
 .brand-sub {
@@ -155,10 +178,12 @@ body {
 
 .nav {
   display: flex;
-  gap: 16px;
+  align-items: center;
+  gap: 6px;
 }
 
-.nav a {
+.nav a,
+.nav-more > summary {
   color: var(--ink);
   text-decoration: none;
   font-weight: 500;
@@ -167,9 +192,72 @@ body {
   transition: background 0.15s, color 0.15s;
 }
 
-.nav a:hover {
+.nav a:hover,
+.nav-more > summary:hover {
   background: #f3ede3;
   color: var(--saffron-dark);
+}
+
+.nav a.active,
+.nav-more.active > summary {
+  background: linear-gradient(135deg, var(--saffron) 0%, var(--saffron-dark) 100%);
+  color: #fff;
+}
+
+/* "More" folds the reference pages (Outbox, Analytics, Audit, API) into a
+   dropdown so the everyday pages stay uncluttered. */
+.nav-more {
+  position: relative;
+}
+
+.nav-more > summary {
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.nav-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.nav-more > summary::after {
+  content: "\25BE";
+  margin-left: 4px;
+  font-size: 10px;
+}
+
+.nav-more-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: 140px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nav-more-menu a.active {
+  background: linear-gradient(135deg, var(--saffron) 0%, var(--saffron-dark) 100%);
+  color: #fff;
+}
+
+/* One-click booking from anywhere: the saffron call to action. */
+.nav-cta {
+  background: linear-gradient(135deg, var(--saffron) 0%, var(--maroon) 130%);
+  color: #fff !important;
+  font-weight: 600 !important;
+  border: 1px solid var(--gold);
+  box-shadow: 0 1px 4px rgba(123, 30, 30, 0.25);
+}
+
+.nav-cta:hover {
+  filter: brightness(1.07);
+  background: linear-gradient(135deg, var(--saffron) 0%, var(--maroon) 130%) !important;
 }
 
 /* ---------- page head / toolbar ---------- */
@@ -177,6 +265,20 @@ body {
 .page-head h1 {
   margin: 8px 0 4px;
   font-size: 24px;
+  font-family: var(--font-display);
+  font-weight: 400;
+  color: var(--maroon);
+}
+
+/* Gold divider with a small diamond, echoing rangoli borders. */
+.page-head h1::after {
+  content: "";
+  display: block;
+  width: 72px;
+  height: 3px;
+  margin-top: 8px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--gold), var(--saffron));
 }
 
 .page-head p {
@@ -954,7 +1056,10 @@ a.watch-btn:hover {
 
 .login-brand h1 {
   margin: 6px 0 2px;
-  font-size: 22px;
+  font-size: 24px;
+  font-family: var(--font-display);
+  font-weight: 400;
+  color: var(--maroon);
 }
 
 .login-card label {
@@ -1107,6 +1212,8 @@ a.watch-btn:hover {
 [data-theme="dark"] {
   --saffron: #f0932b;
   --saffron-dark: #e07b00;
+  --maroon: #d97a5a;
+  --gold: #d4b34a;
   --ink: #e8e6e3;
   --muted: #9aa0a6;
   --line: #3a3d42;
@@ -1114,6 +1221,13 @@ a.watch-btn:hover {
   --card: #1f232a;
   --wa-bubble: #2a3942;
   --code-bg: #2b3038;
+  --rangoli: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cg fill='none' stroke='%23d4b34a' stroke-opacity='0.07'%3E%3Cpath d='M24 4 44 24 24 44 4 24Z'/%3E%3Ccircle cx='24' cy='24' r='3'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+[data-theme="dark"] .nav a:hover,
+[data-theme="dark"] .nav-more > summary:hover {
+  background: #2b3038;
+  color: var(--saffron);
 }
 [data-theme="dark"] body {
   background: var(--bg);
@@ -1572,6 +1686,18 @@ a.watch-btn:hover {
     -webkit-overflow-scrolling: touch;
     padding-bottom: 4px;
     white-space: nowrap;
+  }
+  /* On small screens the "More" dropdown flattens into the scrollable row
+     so every page stays reachable without a clipped popup. */
+  .nav-more,
+  .nav-more-menu {
+    display: contents;
+  }
+  .nav-more > summary {
+    display: none;
+  }
+  .nav-cta {
+    margin-left: auto;
   }
   .dash-grid {
     grid-template-columns: minmax(0, 1fr);

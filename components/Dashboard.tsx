@@ -29,6 +29,14 @@ export function Dashboard() {
   const [error, setError] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(false);
 
+  // The top bar's "+ Book a puja" button links here with ?new=1: open the
+  // booking modal straight away so booking is one click from any page.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("new") === "1") {
+      setNewOpen(true);
+    }
+  }, []);
+
   // The list, honouring search + status filter.
   const loadBookings = useCallback(async () => {
     const params = new URLSearchParams();

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { getSessionUser } from "@/lib/auth";
 import { UserMenu } from "@/components/UserMenu";
+import { NavLinks } from "@/components/NavLinks";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -27,6 +27,19 @@ export default async function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        {/* Devotional display font for the brand and page titles. Loaded from
+            Google Fonts with a serif fallback, so the app still renders fine
+            fully offline. */}
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link
+          rel="preconnect"
+          href="https://fonts.gstatic.com"
+          crossOrigin="anonymous"
+        />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Yatra+One&display=swap"
+          rel="stylesheet"
+        />
       </head>
       <body>
         <header className="topbar">
@@ -42,20 +55,7 @@ export default async function RootLayout({
                 </div>
               </div>
             </div>
-            <nav className="nav">
-              {user?.role === "admin" && (
-                <>
-                  <Link href="/">Dashboard</Link>
-                  <Link href="/calendar">Calendar</Link>
-                  <Link href="/requests">Requests</Link>
-                  <Link href="/outbox">Outbox</Link>
-                  <Link href="/analytics">Analytics</Link>
-                  <Link href="/audit">Audit</Link>
-                  <Link href="/api-docs">API</Link>
-                </>
-              )}
-              {user?.role === "customer" && <Link href="/my">My Pujas</Link>}
-            </nav>
+            {user && <NavLinks role={user.role} />}
             {user && <UserMenu name={user.name} role={user.role} />}
           </div>
         </header>
