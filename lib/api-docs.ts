@@ -16,7 +16,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     method: "POST",
     path: "/api/auth/signup",
     auth: "public",
-    summary: "Create a devotee account (name, email, phone, password). Signs the user in immediately.",
+    summary: "Create a devotee account (name, email, phone, password). Signs the user in immediately. Rate limited: 5 per email per hour.",
     body: '{ "name": "Meera Nair", "email": "meera@example.com", "phone": "+919900112233", "password": "secret123" }',
   },
   {
@@ -36,7 +36,7 @@ export const API_ENDPOINTS: ApiEndpoint[] = [
     method: "POST",
     path: "/api/auth/otp/request",
     auth: "public",
-    summary: "Send a 6-digit login code by email or WhatsApp (mock code returned in demo mode).",
+    summary: "Send a 6-digit login code by email or WhatsApp (mock code returned in demo mode). Rate limited: 5 requests per identifier per 10 minutes.",
     body: '{ "identifier": "+919445667788" }',
   },
   {

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createOtp, markOtpChannel, WorkflowError } from "@/lib/db";
+import { createOtp, markOtpChannel, rateLimitRetryAfter, WorkflowError } from "@/lib/db";
 import { sendEmail } from "@/lib/notify-email";
 import { whatsappConfigured } from "@/lib/notify";
 
@@ -20,6 +20,18 @@ export async function POST(req: NextRequest) {
   const identifier = String(body.identifier ?? "").trim();
   if (!identifier)
     return NextResponse.json({ error: "Email or phone is required" }, { status: 400 });
+
+  // 5 code requests per identifier per 10 minutes.
+  const retryAfter = await rateLimitRetryAfter(
+    `otp:${identifier.toLowerCase()}`,
+    5,
+    600
+  );
+  if (retryAfter > 0)
+    return NextResponse.json(
+      { error: `Too many code requests. Please try again in ${Math.ceil(retryAfter / 60)} minute(s).` },
+      { status: 429 }
+    );
 
   try {
     const { user, code } = await createOtp(identifier);

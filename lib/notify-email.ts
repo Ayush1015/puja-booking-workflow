@@ -3,13 +3,25 @@ import { logEmail } from "./db.ts";
 
 // Email delivery. Booking notifications and login OTPs are emailed through
 // Brevo's free tier (300 emails/day) when configured:
-//   BREVO_API_KEY  - API key from brevo.com (free account)
-//   EMAIL_FROM     - sender address verified in Brevo (a Gmail works)
+//   BREVO_API_KEY   - API key from brevo.com (free account)
+//   EMAIL_FROM      - sender address verified in Brevo (a Gmail works)
+//   EMAIL_ALLOWLIST - comma-separated recipient addresses allowed to receive
+//                     real email. The demo runs with public credentials, so
+//                     live sends are restricted to the project owner's own
+//                     address; every other recipient stays on the mock log.
 // Without those env vars every email is logged with channel "email-mock"
 // and shows up in the admin outbox, so the whole flow demos offline.
 
 export function emailConfigured(): boolean {
   return Boolean(process.env.BREVO_API_KEY && process.env.EMAIL_FROM);
+}
+
+/** Recipients allowed to get real email, from EMAIL_ALLOWLIST. */
+export function emailAllowlist(): string[] {
+  return (process.env.EMAIL_ALLOWLIST ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
 }
 
 export type EmailChannel = "email" | "email-mock" | "email-failed";
@@ -26,7 +38,12 @@ export async function sendEmail(input: {
 }): Promise<{ channel: EmailChannel; entry?: EmailLogEntry }> {
   const bookingId = input.bookingId ?? null;
 
-  if (!emailConfigured()) {
+  // Live sends only to allowlisted recipients; everyone else stays mocked
+  // even when Brevo is configured.
+  const maySendLive =
+    emailConfigured() && emailAllowlist().includes(input.to.toLowerCase());
+
+  if (!maySendLive) {
     const id = await logEmail({
       bookingId,
       recipient: input.to,

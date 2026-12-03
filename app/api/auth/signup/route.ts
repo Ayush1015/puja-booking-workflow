@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createUserAccount, WorkflowError } from "@/lib/db";
+import { createUserAccount, rateLimitRetryAfter, WorkflowError } from "@/lib/db";
 import { sessionFor, SESSION_COOKIE } from "@/lib/auth";
 
 export const runtime = "nodejs";
@@ -14,6 +14,17 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
+  // 5 signups per email per hour.
+  const email = String(body.email ?? "").trim().toLowerCase();
+  if (email) {
+    const retryAfter = await rateLimitRetryAfter(`signup:${email}`, 5, 3600);
+    if (retryAfter > 0)
+      return NextResponse.json(
+        { error: `Too many signup attempts. Please try again in ${Math.ceil(retryAfter / 60)} minute(s).` },
+        { status: 429 }
+      );
+  }
+
   try {
     const user = await createUserAccount({
       name: String(body.name ?? ""),

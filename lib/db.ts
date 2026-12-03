@@ -187,6 +187,12 @@ const SCHEMA = `
     created_at  TEXT NOT NULL,
     resolved_at TEXT
   );
+
+  CREATE TABLE IF NOT EXISTS rate_limits (
+    bucket       TEXT PRIMARY KEY,
+    count        INTEGER NOT NULL,
+    window_start TEXT NOT NULL
+  );
 `;
 
 interface SeedRow {
@@ -762,6 +768,46 @@ export async function createOtp(
       args: [k, sha256(c), new Date(d.getTime() + 10 * 60_000).toISOString(), d.toISOString()],
     });
   }
+}
+
+/**
+ * Fixed-window rate limiter backed by the database, so it holds across
+ * serverless instances. Returns 0 when the call is allowed, otherwise the
+ * seconds until the current window resets.
+ */
+export async function rateLimitRetryAfter(
+  bucket: string,
+  limit: number,
+  windowSeconds: number
+): Promise<number> {
+  const db = await getDb();
+  const now = Date.now();
+  const existing = await db.execute({
+    sql: "SELECT count, window_start FROM rate_limits WHERE bucket = ?",
+    args: [bucket],
+  });
+  const row = existing.rows[0] as unknown as
+    | { count: number; window_start: string }
+    | undefined;
+  if (!row || now - Date.parse(row.window_start) >= windowSeconds * 1000) {
+    await db.execute({
+      sql: `INSERT INTO rate_limits (bucket, count, window_start) VALUES (?, 1, ?)
+            ON CONFLICT(bucket) DO UPDATE SET count=1, window_start=excluded.window_start`,
+      args: [bucket, new Date(now).toISOString()],
+    });
+    return 0;
+  }
+  if (Number(row.count) >= limit) {
+    return Math.max(
+      1,
+      Math.ceil((Date.parse(row.window_start) + windowSeconds * 1000 - now) / 1000)
+    );
+  }
+  await db.execute({
+    sql: "UPDATE rate_limits SET count = count + 1 WHERE bucket = ?",
+    args: [bucket],
+  });
+  return 0;
 }
 
 /** Stamp how the OTP was (mock-)delivered, for the audit trail. */

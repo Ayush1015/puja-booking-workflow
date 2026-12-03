@@ -206,9 +206,15 @@ real emails with Brevo's free tier (300 emails/day, no card):
 2. Create an API key (SMTP & API > API Keys).
 3. Set `BREVO_API_KEY` and `EMAIL_FROM` (the verified sender address) as
    Vercel env vars and redeploy.
+4. Set `EMAIL_ALLOWLIST` to the comma-separated addresses allowed to receive
+   real email (e.g. your own Gmail). The demo runs with public credentials,
+   so live sends are restricted to this list; every other recipient stays on
+   the `email-mock` log.
 
 Rows then stamp `email` (or `email-failed` with the provider error kept in
-the log). Login OTP codes go through the same path.
+the log). Login OTP codes go through the same path. OTP requests are rate
+limited (5 per identifier per 10 minutes) and signups too (5 per email per
+hour), tracked in the `rate_limits` table.
 
 ## Video uploads (Vercel Blob)
 
