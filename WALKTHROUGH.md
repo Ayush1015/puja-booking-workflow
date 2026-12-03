@@ -67,6 +67,16 @@ tests that run with `npm test`."
    advance is refused with a clear error. Once attached, open the devotee's
    video page: it plays that booking's own recording - YouTube/Drive links
    embed, uploaded files stream - and every booking keeps its own video.
+   Devotional demo links matched to each seed puja (all verified public
+   and embeddable):
+   - Rudrabhishek:          https://www.youtube.com/watch?v=wTmQzYeC35I
+   - Satyanarayan Puja:     https://www.youtube.com/watch?v=SzQy5kCiJT4
+   - Ganesh Puja:           https://www.youtube.com/watch?v=Yuex2EnsGiY
+   - Navagraha Shanti:      https://www.youtube.com/watch?v=JAlIgPcC7WQ
+   - Maha Mrityunjaya Jaap: https://www.youtube.com/watch?v=XXRcHfrL7SQ
+   - Durga Saptashati Path: https://www.youtube.com/watch?v=442ewPgXHQ0
+   - Lakshmi Puja:          https://www.youtube.com/watch?v=u8b7TnmZ8J4
+   - Hanuman Chalisa Path:  https://www.youtube.com/watch?v=AETFvQonfV8
 9. Sign out, sign in as a devotee - `sneha / puja123`. The portal (`/my`)
    shows only her bookings, with the green "Live" pill (auto-refresh every
    15 seconds). Walk one booking through the customer features: pay with

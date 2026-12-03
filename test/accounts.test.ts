@@ -114,7 +114,7 @@ test("advancing to 'Video Available' requires a video and stores it per booking"
   assert.equal(booking.video_url, "https://www.youtube.com/watch?v=abc123XYZ_-");
   // other bookings keep their own video
   const other = await getBooking("AS-2026-0004");
-  assert.equal(other?.video_url, "/videos/sample-puja-video.mp4");
+  assert.equal(other?.video_url, "https://www.youtube.com/watch?v=JAlIgPcC7WQ");
 });
 
 test("setBookingVideo validates and replaces a booking's video", async () => {

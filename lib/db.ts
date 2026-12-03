@@ -199,6 +199,20 @@ interface SeedRow {
   status: BookingStatus;
 }
 
+// Devotional demo videos matched to each seed puja (public, embeddable
+// YouTube links - verified live). Used for the seeded "Video Available"
+// booking and suggested in the admin attach flow.
+const SEED_VIDEOS: Record<string, string> = {
+  "Rudrabhishek":          "https://www.youtube.com/watch?v=wTmQzYeC35I", // Complete Rudrabhishek, Kashi
+  "Satyanarayan Puja":     "https://www.youtube.com/watch?v=SzQy5kCiJT4", // Satyanarayan Katha with Aarti
+  "Ganesh Puja":           "https://www.youtube.com/watch?v=Yuex2EnsGiY", // Jai Ganesh Deva Aarti - Anuradha Paudwal
+  "Navagraha Shanti":      "https://www.youtube.com/watch?v=JAlIgPcC7WQ", // Navagraha Stotram with lyrics
+  "Maha Mrityunjaya Jaap": "https://www.youtube.com/watch?v=XXRcHfrL7SQ", // Mahamrityunjaya Mantra 108 times
+  "Durga Saptashati Path": "https://www.youtube.com/watch?v=442ewPgXHQ0", // Aigiri Nandini - Rajalakshmee Sanjay
+  "Lakshmi Puja":          "https://www.youtube.com/watch?v=u8b7TnmZ8J4", // Om Jai Lakshmi Mata Aarti - Anuradha Paudwal
+  "Hanuman Chalisa Path":  "https://www.youtube.com/watch?v=AETFvQonfV8", // Shree Hanuman Chalisa - Gulshan Kumar / Hariharan
+};
+
 const SEED: SeedRow[] = [
   { id: "AS-2026-0001", devotee: "Rohan Sharma",  phone: "+919830112233", puja: "Rudrabhishek",          date: "2026-12-04", amount: 2100, status: "Booking Confirmed" },
   { id: "AS-2026-0002", devotee: "Priya Verma",   phone: "+919811445566", puja: "Satyanarayan Puja",     date: "2026-12-05", amount: 5100, status: "Puja Started" },
@@ -235,7 +249,7 @@ async function seedIfEmpty(db: Client): Promise<void> {
       booking_date: row.date,
       amount: row.amount,
       status: row.status,
-      video_url: row.status === "Video Available" ? "/videos/sample-puja-video.mp4" : null,
+      video_url: row.status === "Video Available" ? SEED_VIDEOS[row.puja] ?? null : null,
       created_at: createdAt,
       updated_at: createdAt,
     };
@@ -329,9 +343,9 @@ export function getDb(): Promise<Client> {
           args: [u.email, u.username],
         });
       }
-      // Backfill the sample video on the completed seed booking.
+      // Backfill the devotional seed video on the completed seed booking.
       await db.execute({
-        sql: "UPDATE bookings SET video_url = '/videos/sample-puja-video.mp4' WHERE id = 'AS-2026-0004' AND video_url IS NULL",
+        sql: "UPDATE bookings SET video_url = 'https://www.youtube.com/watch?v=JAlIgPcC7WQ' WHERE id = 'AS-2026-0004' AND (video_url IS NULL OR video_url = '/videos/sample-puja-video.mp4')",
         args: [],
       });
       await seedPriestsIfEmpty(db);
