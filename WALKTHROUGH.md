@@ -22,12 +22,12 @@ page charts revenue and ratings, and the whole thing is mobile-friendly
 with dark mode. The accounts are real: devotees sign up with email and
 phone, sign in with username, email or phone, and can use a 6-digit login
 code instead of a password; every status change also emails the devotee
-through Brevo's free tier when a key is set, with a logged mock otherwise.
+through Resend's free tier (Brevo as fallback) when a key is set, with a logged mock otherwise.
 Each booking carries its own puja video - uploaded to blob storage or a
 pasted YouTube/Drive link - and the devotee's page plays only their own.
 Everything runs on a documented REST API (`/api-docs` plus a Postman
 collection). The state machine, templates, data layer, payments, requests,
-accounts, OTP, video rules and delivery fallbacks are covered by 36 unit
+accounts, OTP, video rules and delivery fallbacks are covered by 39 unit
 tests that run with `npm test`."
 
 ## Demo script (about 8 minutes)
@@ -146,7 +146,7 @@ lib/workflow.ts   state machine: the four states as one ordered list
 lib/templates.ts  message templates, one per notification kind
 lib/notify.ts     delivery: real Meta WhatsApp Cloud API when configured,
                   mock otherwise; also triggers the email companion
-lib/notify-email.ts real email via Brevo free tier, logged mock otherwise
+lib/notify-email.ts real email via Resend or Brevo free tier, logged mock otherwise
 lib/video.ts      classifies a booking's video URL (YouTube/Drive embed or
                   uploaded file)
 lib/payments.ts   Razorpay TEST order creation + HMAC signature check
