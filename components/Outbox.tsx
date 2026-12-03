@@ -107,7 +107,7 @@ export function Outbox() {
         <h2>Email log</h2>
         <p className="muted">
           Every status change also sends an email to the devotee. With an
-          email provider configured (Brevo) these are real emails; in demo
+          email provider configured (Resend or Brevo) these are real emails; in demo
           mode they are logged here as <code>email-mock</code>.
         </p>
       </div>

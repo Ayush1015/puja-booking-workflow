@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 
 /**
  * Passwordless login: the devotee enters their email or phone, receives a
- * 6-digit code (real email via Brevo / real WhatsApp via Meta when
+ * 6-digit code (real email via Resend or Brevo / real WhatsApp via Meta when
  * configured; in demo mode the code is shown on screen), and signs in.
  */
 function OtpForm() {

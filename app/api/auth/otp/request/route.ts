@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 // POST /api/auth/otp/request  { identifier: email or phone }
 // Generates a 6-digit login code (valid 10 minutes) and delivers it: real
-// email via Brevo / real WhatsApp via Meta when configured, otherwise mock
+// email via Resend or Brevo / real WhatsApp via Meta when configured, otherwise mock
 // mode returns the code so the flow still demos end to end.
 export async function POST(req: NextRequest) {
   let body: Record<string, unknown>;

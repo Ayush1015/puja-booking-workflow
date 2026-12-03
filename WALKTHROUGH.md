@@ -190,8 +190,9 @@ Vercel cron       vercel.json -> /api/cron/reminders at 09:00 IST daily
   401 when signed out, 403 for a devotee. Pages do the same check
   server-side and redirect."
 - **lib/notify-email.ts** - "One `sendEmail()` for everything: booking
-  updates and login codes. With `BREVO_API_KEY` it calls Brevo's HTTP API
-  and stamps the log row `email`; without it the same row is written as
+  updates and login codes. With `RESEND_API_KEY` it calls Resend's HTTP
+  API, falling back to Brevo with `BREVO_API_KEY`, and stamps the log row
+  `email`; without keys the same row is written as
   `email-mock`. Live sends are gated by `EMAIL_ALLOWLIST` - the demo runs
   with public credentials, so only listed addresses (the project owner's)
   receive real email and every other recipient stays mocked. The log is a
@@ -272,11 +273,12 @@ The passwordless path emails (or WhatsApps) a 6-digit code: stored as a
 SHA-256 hash, 10-minute expiry, 5 attempts, single use.
 
 **"Is the email real?"**
-Real when configured: `lib/notify-email.ts` sends through Brevo's free
-tier (300/day) using `BREVO_API_KEY` + a verified `EMAIL_FROM` sender.
-Without the key every email is still written to the `email_log` table with
+Real when configured: `lib/notify-email.ts` sends through Resend's free
+tier (100/day) using `RESEND_API_KEY`, with Brevo's free tier (300/day)
+as a fallback via `BREVO_API_KEY` + a verified `EMAIL_FROM` sender.
+Without keys every email is still written to the `email_log` table with
 channel `email-mock` and shown in the Outbox, so the flow is demoable with
-zero setup - flip two env vars and it goes live.
+zero setup - flip an env var and it goes live.
 
 **"How do mobile logins work?"**
 The devotee enters their phone (or email) at `/login/otp`; a code goes out

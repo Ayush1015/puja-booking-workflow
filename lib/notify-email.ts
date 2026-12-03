@@ -1,9 +1,14 @@
 import type { EmailLogEntry } from "./db.ts";
 import { logEmail } from "./db.ts";
 
-// Email delivery. Booking notifications and login OTPs are emailed through
-// Brevo's free tier (300 emails/day) when configured:
-//   BREVO_API_KEY   - API key from brevo.com (free account)
+// Email delivery. Booking notifications and login OTPs are emailed through a
+// free transactional provider when configured. Resend is tried first, then
+// Brevo; both have free tiers that need no card:
+//   RESEND_API_KEY  - API key from resend.com (100 emails/day free)
+//   RESEND_FROM     - sender for Resend; without a verified domain use the
+//                     default onboarding@resend.dev, which Resend allows to
+//                     send to the account owner's own address
+//   BREVO_API_KEY   - API key from brevo.com (300 emails/day free)
 //   EMAIL_FROM      - sender address verified in Brevo (a Gmail works)
 //   EMAIL_ALLOWLIST - comma-separated recipient addresses allowed to receive
 //                     real email. The demo runs with public credentials, so
@@ -12,8 +17,16 @@ import { logEmail } from "./db.ts";
 // Without those env vars every email is logged with channel "email-mock"
 // and shows up in the admin outbox, so the whole flow demos offline.
 
-export function emailConfigured(): boolean {
+function resendConfigured(): boolean {
+  return Boolean(process.env.RESEND_API_KEY);
+}
+
+function brevoConfigured(): boolean {
   return Boolean(process.env.BREVO_API_KEY && process.env.EMAIL_FROM);
+}
+
+export function emailConfigured(): boolean {
+  return resendConfigured() || brevoConfigured();
 }
 
 /** Recipients allowed to get real email, from EMAIL_ALLOWLIST. */
@@ -25,6 +38,66 @@ export function emailAllowlist(): string[] {
 }
 
 export type EmailChannel = "email" | "email-mock" | "email-failed";
+
+type ProviderResult = {
+  ok: boolean;
+  status: number;
+  error: string;
+  provider: string;
+};
+
+async function sendViaResend(input: {
+  to: string;
+  subject: string;
+  text: string;
+}): Promise<ProviderResult> {
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${process.env.RESEND_API_KEY!}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from: process.env.RESEND_FROM ?? "Aaradhya Setu <onboarding@resend.dev>",
+      to: [input.to],
+      subject: input.subject,
+      text: input.text,
+    }),
+  });
+  return {
+    ok: res.ok,
+    status: res.status,
+    error: res.ok ? "" : await res.text(),
+    provider: "Resend",
+  };
+}
+
+async function sendViaBrevo(input: {
+  to: string;
+  subject: string;
+  text: string;
+}): Promise<ProviderResult> {
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      "api-key": process.env.BREVO_API_KEY!,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      sender: { email: process.env.EMAIL_FROM!, name: "Aaradhya Setu" },
+      to: [{ email: input.to }],
+      subject: input.subject,
+      textContent: input.text,
+    }),
+  });
+  return {
+    ok: res.ok,
+    status: res.status,
+    error: res.ok ? "" : await res.text(),
+    provider: "Brevo",
+  };
+}
 
 /**
  * Send (or mock-send) an email and record it in the email log. Never throws:
@@ -39,7 +112,7 @@ export async function sendEmail(input: {
   const bookingId = input.bookingId ?? null;
 
   // Live sends only to allowlisted recipients; everyone else stays mocked
-  // even when Brevo is configured.
+  // even when a provider is configured.
   const maySendLive =
     emailConfigured() && emailAllowlist().includes(input.to.toLowerCase());
 
@@ -55,23 +128,12 @@ export async function sendEmail(input: {
   }
 
   try {
-    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: {
-        "api-key": process.env.BREVO_API_KEY!,
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        sender: { email: process.env.EMAIL_FROM!, name: "Aaradhya Setu" },
-        to: [{ email: input.to }],
-        subject: input.subject,
-        textContent: input.text,
-      }),
-    });
+    const res = resendConfigured()
+      ? await sendViaResend(input)
+      : await sendViaBrevo(input);
     const channel: EmailChannel = res.ok ? "email" : "email-failed";
     if (!res.ok) {
-      console.error(`[email] Brevo ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      console.error(`[email] ${res.provider} ${res.status}: ${res.error.slice(0, 200)}`);
     }
     await logEmail({ bookingId, recipient: input.to, subject: input.subject, message: input.text, channel });
     return { channel };

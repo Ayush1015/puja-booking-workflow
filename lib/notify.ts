@@ -63,7 +63,7 @@ export async function deliver(
   notification: Notification
 ): Promise<Notification> {
   // Email companion: if the devotee's account has an email, they also get
-  // every status message by email (real via Brevo when configured, logged
+  // every status message by email (real via Resend or Brevo when configured, logged
   // as "email-mock" otherwise). Dynamic imports avoid a module cycle with
   // db.ts, which imports this file.
   try {

@@ -212,17 +212,32 @@ comes from a Meta system user when needed.
 
 Every status change also emails the devotee. Without configuration the email
 is stored in the log with channel `email-mock` (see the Outbox page). To send
-real emails with Brevo's free tier (300 emails/day, no card):
+real emails, configure either free provider (Resend is tried first, then
+Brevo; both are free without a card):
+
+**Resend (100 emails/day)**
+
+1. Create a free account at <https://resend.com>.
+2. Create an API key (API keys > Add API key).
+3. Set `RESEND_API_KEY` as a Vercel env var and redeploy. Without a verified
+   domain, mail goes from `onboarding@resend.dev`, which Resend allows to
+   send to the account owner's own address; override with `RESEND_FROM` once
+   you verify a domain.
+
+**Brevo (300 emails/day)**
 
 1. Create a free account at <https://www.brevo.com> and verify your sender
    address (Settings > Senders, e.g. your Gmail).
 2. Create an API key (SMTP & API > API Keys).
 3. Set `BREVO_API_KEY` and `EMAIL_FROM` (the verified sender address) as
    Vercel env vars and redeploy.
-4. Set `EMAIL_ALLOWLIST` to the comma-separated addresses allowed to receive
-   real email (e.g. your own Gmail). The demo runs with public credentials,
-   so live sends are restricted to this list; every other recipient stays on
-   the `email-mock` log.
+
+**Recipient allowlist (both providers)**
+
+Set `EMAIL_ALLOWLIST` to the comma-separated addresses allowed to receive
+real email (e.g. your own Gmail). The demo runs with public credentials,
+so live sends are restricted to this list; every other recipient stays on
+the `email-mock` log.
 
 Rows then stamp `email` (or `email-failed` with the provider error kept in
 the log). Login OTP codes go through the same path. OTP requests are rate
