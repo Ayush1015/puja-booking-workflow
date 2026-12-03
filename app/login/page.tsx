@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 
 /**
  * Sign-in for both roles: the Aaradhya Setu team (admin) lands on the
@@ -9,7 +9,6 @@ import { useRouter, useSearchParams } from "next/navigation";
  * Demo accounts are listed right on the card so the reviewer can try both.
  */
 function LoginForm() {
-  const router = useRouter();
   const params = useSearchParams();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -33,8 +32,16 @@ function LoginForm() {
     }
     const data = await res.json();
     const next = params.get("next");
-    router.push(next && next.startsWith("/") ? next : data.user.role === "admin" ? "/" : "/my");
-    router.refresh();
+    const target =
+      next && next.startsWith("/")
+        ? next
+        : data.user.role === "admin"
+          ? "/"
+          : "/my";
+    // Hard navigation: guarantees the fresh session cookie is sent and the
+    // destination renders with it (router.push + refresh can race the
+    // Set-Cookie and leave the form stuck on "Signing in...").
+    window.location.assign(target);
   }
 
   return (
