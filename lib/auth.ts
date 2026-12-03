@@ -2,7 +2,7 @@ import crypto from "crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import type { SessionUser, User, UserRole } from "./types";
-import { WorkflowError, getUserByUsername } from "./db.ts";
+import { WorkflowError, getUserByIdentifier } from "./db.ts";
 import { verifyPassword } from "./password.ts";
 
 // Sessions: a signed, http-only cookie. The payload is JSON
@@ -55,13 +55,8 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   return decodeSession(store.get(SESSION_COOKIE)?.value);
 }
 
-/** Verify credentials and return the cookie value to set, or null. */
-export async function login(
-  username: string,
-  password: string
-): Promise<{ user: SessionUser; cookie: string } | null> {
-  const row: User | null = await getUserByUsername(username.trim().toLowerCase());
-  if (!row || !verifyPassword(password, row.password_hash)) return null;
+/** Build the session payload + cookie for an authenticated user row. */
+export function sessionFor(row: User): { user: SessionUser; cookie: string } {
   const user: SessionUser = {
     sub: row.username,
     name: row.name,
@@ -70,6 +65,19 @@ export async function login(
     exp: Date.now() + SESSION_DAYS * 24 * 3600_000,
   };
   return { user, cookie: encodeSession(user) };
+}
+
+/**
+ * Verify credentials and return the cookie value to set, or null. The
+ * identifier can be the username, the account email, or the phone number.
+ */
+export async function login(
+  identifier: string,
+  password: string
+): Promise<{ user: SessionUser; cookie: string } | null> {
+  const row: User | null = await getUserByIdentifier(identifier);
+  if (!row || !verifyPassword(password, row.password_hash)) return null;
+  return sessionFor(row);
 }
 
 /** Where each role lands after login. */

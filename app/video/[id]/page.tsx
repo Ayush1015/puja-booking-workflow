@@ -4,6 +4,7 @@ import { getBooking } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { fmtDate, inr } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
+import { classifyVideo } from "@/lib/video";
 
 // Always read the booking live: the video appears the moment the workflow
 // reaches "Video Available", so this page must never be cached statically.
@@ -11,9 +12,9 @@ export const dynamic = "force-dynamic";
 
 /**
  * Devotee-facing puja video page. This is the link the "Video Available"
- * WhatsApp message points to. The recording itself is a self-hosted sample
- * file (public/videos) - in production each booking's real puja recording
- * would be uploaded and streamed here, with no change to the workflow.
+ * WhatsApp message points to. Each booking plays its own recording: the
+ * admin attaches either an uploaded file (Vercel Blob) or a pasted
+ * YouTube/Drive link when marking the video available.
  */
 export default async function VideoPage({
   params,
@@ -29,6 +30,8 @@ export default async function VideoPage({
   const booking = await getBooking(id);
   const wrongDevotee =
     user.role === "customer" && booking && booking.phone !== user.phone;
+  const video =
+    booking && booking.video_url ? classifyVideo(booking.video_url) : null;
 
   return (
     <main className="video-page">
@@ -84,17 +87,51 @@ export default async function VideoPage({
               <StatusBadge status={booking.status} />
             </div>
 
-            <video
-              className="video-frame"
-              controls
-              playsInline
-              preload="metadata"
-              poster="/videos/sample-puja-video-poster.jpg"
-              src="/videos/sample-puja-video.mp4"
-            />
+            {video?.kind === "file" && (
+              <video
+                className="video-frame"
+                controls
+                playsInline
+                preload="metadata"
+                src={video.src}
+              />
+            )}
+            {video?.kind === "youtube" && (
+              <div className="video-embed">
+                <iframe
+                  src={video.embedUrl}
+                  title={`Puja video for booking ${booking.id}`}
+                  allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
+                  allowFullScreen
+                />
+              </div>
+            )}
+            {video?.kind === "drive" && (
+              <div className="video-embed">
+                <iframe
+                  src={video.embedUrl}
+                  title={`Puja video for booking ${booking.id}`}
+                  allow="autoplay"
+                  allowFullScreen
+                />
+              </div>
+            )}
+            {!video && (
+              <video
+                className="video-frame"
+                controls
+                playsInline
+                preload="metadata"
+                poster="/videos/sample-puja-video-poster.jpg"
+                src="/videos/sample-puja-video.mp4"
+              />
+            )}
             <p className="muted video-note">
-              Sample recording for this demo &mdash; in production the
-              devotee&rsquo;s actual puja video plays here.
+              {video
+                ? video.kind === "file"
+                  ? "This booking's own recording."
+                  : "This booking's recording, embedded from its link."
+                : "No recording attached yet - showing a sample."}
             </p>
           </div>
         )}

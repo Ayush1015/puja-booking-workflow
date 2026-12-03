@@ -40,7 +40,9 @@ test("createBooking assigns the next ID and sends a confirmation", async () => {
 test("advanceBooking walks the full chain, then refuses with 409", async () => {
   assert.equal((await advanceBooking("AS-2026-0001")).booking.status, "Puja Started");
   assert.equal((await advanceBooking("AS-2026-0001")).booking.status, "Puja Completed");
-  assert.equal((await advanceBooking("AS-2026-0001")).booking.status, "Video Available");
+  const done = await advanceBooking("AS-2026-0001", "admin", "https://youtu.be/demovideo1");
+  assert.equal(done.booking.status, "Video Available");
+  assert.equal(done.booking.video_url, "https://youtu.be/demovideo1");
   await assert.rejects(advanceBooking("AS-2026-0001"), (err: unknown) => {
     assert.ok(err instanceof WorkflowError);
     assert.equal(err.status, 409);

@@ -10,7 +10,7 @@ import { useSearchParams } from "next/navigation";
  */
 function LoginForm() {
   const params = useSearchParams();
-  const [username, setUsername] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -22,7 +22,7 @@ function LoginForm() {
     const res = await fetch("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username: identifier, password }),
     });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
@@ -53,11 +53,12 @@ function LoginForm() {
       </div>
 
       <label>
-        Username
+        Username, email or phone
         <input
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
+          value={identifier}
+          onChange={(e) => setIdentifier(e.target.value)}
           autoComplete="username"
+          placeholder="sneha, sneha.iyer@example.com or +919445667788"
           autoFocus
           required
         />
@@ -79,6 +80,14 @@ function LoginForm() {
         {busy ? "Signing in..." : "Sign in"}
       </button>
 
+      <p className="muted login-alt">
+        No password?{" "}
+        <a href={`/login/otp${params.get("next") ? `?next=${encodeURIComponent(params.get("next")!)}` : ""}`}>
+          Get a login code
+        </a>{" "}
+        by email or WhatsApp. New devotee? <a href="/signup">Create an account</a>.
+      </p>
+
       <div className="login-demo">
         <span className="muted">Demo accounts</span>
         <div className="login-demo-row">
@@ -90,8 +99,8 @@ function LoginForm() {
           </span>
         </div>
         <span className="muted login-demo-note">
-          Devotees sign in with their first name; their page shows only their
-          own bookings.
+          Devotees sign in with their first name, email or phone; their page
+          shows only their own bookings.
         </span>
       </div>
     </form>

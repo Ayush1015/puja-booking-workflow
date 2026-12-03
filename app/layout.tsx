@@ -51,6 +51,7 @@ export default async function RootLayout({
                   <Link href="/outbox">Outbox</Link>
                   <Link href="/analytics">Analytics</Link>
                   <Link href="/audit">Audit</Link>
+                  <Link href="/api-docs">API</Link>
                 </>
               )}
               {user?.role === "customer" && <Link href="/my">My Pujas</Link>}

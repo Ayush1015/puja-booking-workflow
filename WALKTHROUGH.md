@@ -19,15 +19,27 @@ get a receipt; they rate the puja after the video, and can ask to
 reschedule or cancel, which the team approves from a queue. A daily cron
 sends 24-hour reminders, every action lands in an audit log, the analytics
 page charts revenue and ratings, and the whole thing is mobile-friendly
-with dark mode. The state machine, templates, data layer, payments,
-requests, auth and delivery fallback are covered by 27 unit tests that run
-with `npm test`."
+with dark mode. The accounts are real: devotees sign up with email and
+phone, sign in with username, email or phone, and can use a 6-digit login
+code instead of a password; every status change also emails the devotee
+through Brevo's free tier when a key is set, with a logged mock otherwise.
+Each booking carries its own puja video - uploaded to blob storage or a
+pasted YouTube/Drive link - and the devotee's page plays only their own.
+Everything runs on a documented REST API (`/api-docs` plus a Postman
+collection). The state machine, templates, data layer, payments, requests,
+accounts, OTP, video rules and delivery fallbacks are covered by 36 unit
+tests that run with `npm test`."
 
 ## Demo script (about 8 minutes)
 
 1. `npm install`, then `npm run dev`, open http://localhost:3000: it
-   redirects to the login page. Point out the two roles and the demo
-   accounts listed on the card.
+   redirects to the login page. Point out the two roles, the demo accounts
+   panel, and the two extra doors: "Create an account" (`/signup`) and
+   "Get a login code" (`/login/otp`). Quick detour: create a devotee account
+   at `/signup` (name, email, phone, password) - you land signed in; sign
+   out and back in using the **email** or **phone** instead of a username.
+   Then show `/login/otp`: request a code - in demo mode the code appears on
+   screen (no email provider configured), enter it, signed in.
 2. Sign in as `admin / admin123`. Show the dashboard: stat cards on top
    (totals, revenue, per-state counts), 8 seeded bookings. Use the search
    box, the status filter chips, and click a column header (Devotee, Date,
@@ -49,9 +61,12 @@ with `npm test`."
 7. Open "Outbox" in the nav: chat-style bubbles per booking, newest first.
    In demo mode the channel is `whatsapp-mock`; with Meta credentials set,
    the same messages go out over the real Cloud API (README section).
-8. Try to advance a booking already at "Video Available": the table shows
-   "Workflow complete" plus a "Watch video" link - open it: the puja video
-   page plays the recording (a self-hosted sample file in this demo).
+8. Open a booking at "Puja Completed" and click "Advance to Video
+   Available": the dialog now asks for the puja's video - paste a YouTube
+   or Drive link, or click "Upload file" (Vercel Blob). Without a video the
+   advance is refused with a clear error. Once attached, open the devotee's
+   video page: it plays that booking's own recording - YouTube/Drive links
+   embed, uploaded files stream - and every booking keeps its own video.
 9. Sign out, sign in as a devotee - `sneha / puja123`. The portal (`/my`)
    shows only her bookings, with the green "Live" pill (auto-refresh every
    15 seconds). Walk one booking through the customer features: pay with
@@ -66,11 +81,17 @@ with `npm test`."
     `/my`.
 12. Show dark mode from the top bar, and resize the window to phone width:
     the nav collapses to a scrollable strip and the tables scroll.
-13. Optional, strong closer: `npm test` - 27 tests covering the state
+13. Show `/api-docs` (nav > API): the whole REST API in a table with auth
+    rules and sample bodies, plus a downloadable Postman collection. This
+    is the explicit backend: route handlers in `app/api`, data layer in
+    `lib/db.ts`, auth middleware in `lib/auth.ts`, services in
+    `lib/notify*.ts` and `lib/video.ts`.
+14. Optional, strong closer: `npm test` - 36 tests covering the state
     machine, the template requirements, the database transitions (including
     idempotency), priest assignment, payments (including the HMAC signature
-    check), ratings, change requests, analytics, password hashing, role
-    scoping and the WhatsApp mock fallback.
+    check), ratings, change requests, analytics, password hashing, signup
+    and duplicate rejection, identifier login, the OTP flow, per-booking
+    video rules, role scoping and the email/WhatsApp mock fallbacks.
 14. Optional: show the API directly -
     `curl -X POST http://localhost:3000/api/bookings/AS-2026-0007/advance`
     (needs the admin session cookie).
@@ -114,7 +135,10 @@ Next.js API routes (Node runtime) - guarded by role / ownership
 lib/workflow.ts   state machine: the four states as one ordered list
 lib/templates.ts  message templates, one per notification kind
 lib/notify.ts     delivery: real Meta WhatsApp Cloud API when configured,
-                  mock otherwise
+                  mock otherwise; also triggers the email companion
+lib/notify-email.ts real email via Brevo free tier, logged mock otherwise
+lib/video.ts      classifies a booking's video URL (YouTube/Drive embed or
+                  uploaded file)
 lib/payments.ts   Razorpay TEST order creation + HMAC signature check
 lib/auth.ts       HMAC-signed session cookie, login, role guards
 lib/password.ts   scrypt password hashing (per-user salt)
@@ -155,6 +179,26 @@ Vercel cron       vercel.json -> /api/cron/reminders at 09:00 IST daily
   external to run. Every admin API route starts with `adminGuard()`:
   401 when signed out, 403 for a devotee. Pages do the same check
   server-side and redirect."
+- **lib/notify-email.ts** - "One `sendEmail()` for everything: booking
+  updates and login codes. With `BREVO_API_KEY` it calls Brevo's HTTP API
+  and stamps the log row `email`; without it the same row is written as
+  `email-mock`. The log is a separate table from WhatsApp notifications
+  because deliveries can repeat, while notifications are unique per state."
+- **app/api/auth/signup + otp routes** - "Signup derives a unique username
+  from the name, hashes the password with scrypt and signs the devotee in.
+  The OTP flow stores only a SHA-256 hash of the code with a 10-minute
+  expiry and an attempt counter - the plaintext code never touches the
+  database."
+- **lib/video.ts + app/api/bookings/[id]/video** - "A booking's video is
+  just a URL: uploaded files come from Vercel Blob, or the admin pastes a
+  YouTube/Drive link. `classifyVideo()` turns share links into embed URLs
+  (youtube.com/embed, drive /preview); anything else plays in a native
+  video tag. `advanceBooking` refuses to reach 'Video Available' without
+  one, and `setBookingVideo` validates the URL shape."
+- **app/api-docs/page.tsx + lib/api-docs.ts** - "The API documentation is
+  data, not prose: one array of endpoint objects rendered as a table and
+  exported as a Postman collection, so the docs cannot drift from the
+  routes without a test catching it."
 - **lib/db.ts, the feature functions** - "Every feature follows the same
   pattern as advanceBooking: validate, mutate inside a transaction, write an
   audit row and the notification in the same commit, deliver the WhatsApp
@@ -192,6 +236,46 @@ Vercel cron       vercel.json -> /api/cron/reminders at 09:00 IST daily
   environment variable, so tests are fast and never touch the demo data."
 
 ## Likely questions and answers
+
+**"Where is the backend?"**
+It is a real REST API - Next.js route handlers under `app/api`. One deploy,
+no separate server: routes validate input and call the data layer
+(`lib/db.ts`, all SQL, Turso in production), auth middleware lives in
+`lib/auth.ts` (session cookie + role guard + ownership checks), and errors
+go through one `WorkflowError(status, message)` type so every failure is
+consistent JSON. `/api-docs` documents every endpoint and there is a
+Postman collection in `public/`. A separate Express server was a deliberate
+no: same capability, plus a second deploy, CORS and cold starts on free
+tiers.
+
+**"Are the accounts real?"**
+Yes - signup writes a real row to the `users` table with a scrypt-hashed
+password (per-user salt), and sign-in accepts username, email or phone.
+The passwordless path emails (or WhatsApps) a 6-digit code: stored as a
+SHA-256 hash, 10-minute expiry, 5 attempts, single use.
+
+**"Is the email real?"**
+Real when configured: `lib/notify-email.ts` sends through Brevo's free
+tier (300/day) using `BREVO_API_KEY` + a verified `EMAIL_FROM` sender.
+Without the key every email is still written to the `email_log` table with
+channel `email-mock` and shown in the Outbox, so the flow is demoable with
+zero setup - flip two env vars and it goes live.
+
+**"How do mobile logins work?"**
+The devotee enters their phone (or email) at `/login/otp`; a code goes out
+by email, or over WhatsApp when the Meta credentials are set. Real SMS OTP
+costs money per message (Twilio etc.), so the free-tier design reuses the
+channels the product already has. In demo mode the code is shown on screen.
+
+**"How do per-booking videos work?"**
+Advancing to "Video Available" requires that puja's own recording: the
+admin pastes a YouTube/Drive link or uploads a file (Vercel Blob, 1 GB
+free). `lib/video.ts` classifies the URL - YouTube and Drive links become
+embeds, anything else streams as a file - and the devotee's page only ever
+serves their own booking's video (ownership check against the session
+phone).
+
+
 
 **Why SQLite instead of MongoDB?**
 "The assignment allowed a comparable setup, and SQLite gives a real SQL

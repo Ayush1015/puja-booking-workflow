@@ -1,0 +1,355 @@
+{
+  "info": {
+    "name": "Aaradhya Setu - Puja Booking Workflow",
+    "description": "REST API for the puja booking workflow. Set the baseUrl variable to your deployment (e.g. https://puja-booking-workflow.vercel.app) and sign in via POST /api/auth/login first - the session cookie carries auth.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    }
+  ],
+  "item": [
+    {
+      "name": "POST /api/auth/signup",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/auth/signup",
+        "description": "Auth: public. Create a devotee account (name, email, phone, password). Signs the user in immediately.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"name\": \"Meera Nair\", \"email\": \"meera@example.com\", \"phone\": \"+919900112233\", \"password\": \"secret123\" }"
+        }
+      }
+    },
+    {
+      "name": "POST /api/auth/login",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/auth/login",
+        "description": "Auth: public. Password sign-in. The identifier can be a username, email or phone number.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"username\": \"sneha.iyer@example.com\", \"password\": \"puja123\" }"
+        }
+      }
+    },
+    {
+      "name": "POST /api/auth/logout",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/auth/logout",
+        "description": "Auth: any signed-in user. Clear the session cookie."
+      }
+    },
+    {
+      "name": "POST /api/auth/otp/request",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/auth/otp/request",
+        "description": "Auth: public. Send a 6-digit login code by email or WhatsApp (mock code returned in demo mode).",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"identifier\": \"+919445667788\" }"
+        }
+      }
+    },
+    {
+      "name": "POST /api/auth/otp/verify",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/auth/otp/verify",
+        "description": "Auth: public. Verify the code and sign in.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"identifier\": \"+919445667788\", \"code\": \"123456\" }"
+        }
+      }
+    },
+    {
+      "name": "GET /api/bookings",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/bookings",
+        "description": "Auth: admin. List bookings. Supports ?status=, ?q= (name/phone/ID search) and ?date= filters."
+      }
+    },
+    {
+      "name": "POST /api/bookings",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/bookings",
+        "description": "Auth: admin. Create a booking; the devotee gets the 'Booking Confirmed' WhatsApp + email.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"devotee_name\": \"Rohan Sharma\", \"phone\": \"+919830112233\", \"puja_name\": \"Griha Pravesh\", \"booking_date\": \"2026-12-20\", \"amount\": 5100 }"
+        }
+      }
+    },
+    {
+      "name": "GET /api/bookings.csv",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/bookings.csv",
+        "description": "Auth: admin. Download all bookings as a CSV export."
+      }
+    },
+    {
+      "name": "GET /api/bookings/:id",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/bookings/id",
+        "description": "Auth: any signed-in user. Booking detail with notification history, priest assignment and payment (devotees only see their own)."
+      }
+    },
+    {
+      "name": "POST /api/bookings/:id/advance",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/bookings/id/advance",
+        "description": "Auth: admin. Move the booking to the next workflow state. Reaching 'Video Available' requires a videoUrl.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"videoUrl\": \"https://youtube.com/watch?v=...\" }"
+        }
+      }
+    },
+    {
+      "name": "POST /api/bookings/:id/video",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/bookings/id/video",
+        "description": "Auth: admin. Attach or replace the video for a booking (uploaded file URL or YouTube/Drive link).",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"videoUrl\": \"https://...blob.vercel-storage.com/puja.mp4\" }"
+        }
+      }
+    },
+    {
+      "name": "POST /api/bookings/:id/assign-priest",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/bookings/id/assign-priest",
+        "description": "Auth: admin. Assign a priest to the booking.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"priestId\": 2 }"
+        }
+      }
+    },
+    {
+      "name": "POST /api/bookings/:id/rate",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/bookings/id/rate",
+        "description": "Auth: devotee. Devotee rates a completed puja (1-5 stars plus optional comment).",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"stars\": 5, \"comment\": \"Beautifully conducted\" }"
+        }
+      }
+    },
+    {
+      "name": "POST /api/bookings/:id/request",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/bookings/id/request",
+        "description": "Auth: devotee. Devotee asks to reschedule or cancel; lands in the admin request queue.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"kind\": \"reschedule\", \"proposed_date\": \"2026-12-22\", \"reason\": \"Family function\" }"
+        }
+      }
+    },
+    {
+      "name": "GET /api/requests",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/requests",
+        "description": "Auth: admin. Pending reschedule/cancel requests."
+      }
+    },
+    {
+      "name": "POST /api/requests/:id/decide",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/requests/id/decide",
+        "description": "Auth: admin. Approve or decline a devotee request; the devotee is notified.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"decision\": \"approved\" }"
+        }
+      }
+    },
+    {
+      "name": "GET /api/priests",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/priests",
+        "description": "Auth: admin. List priests with their bookings (powers the calendar)."
+      }
+    },
+    {
+      "name": "POST /api/priests",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/priests",
+        "description": "Auth: admin. Add a priest.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"name\": \"Pt. Ramesh Shastri\", \"specialty\": \"Griha Pravesh\" }"
+        }
+      }
+    },
+    {
+      "name": "GET /api/notifications",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/notifications",
+        "description": "Auth: admin. WhatsApp outbox plus the email log (?booking_id= filters one booking)."
+      }
+    },
+    {
+      "name": "GET /api/stats",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/stats",
+        "description": "Auth: admin. Dashboard + analytics numbers (revenue, ratings, funnel, priests)."
+      }
+    },
+    {
+      "name": "POST /api/reminders/run",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/reminders/run",
+        "description": "Auth: admin. Send 24-hour reminders for tomorrow's pujas (same job the cron calls)."
+      }
+    },
+    {
+      "name": "GET /api/cron/reminders",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/cron/reminders",
+        "description": "Auth: public. Vercel Cron entry point for daily 24h reminders (secured by CRON_SECRET when set)."
+      }
+    },
+    {
+      "name": "POST /api/payments/order",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/payments/order",
+        "description": "Auth: devotee. Create a Razorpay order for the booking amount (simulated when no keys are set).",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"bookingId\": \"AS-2026-0001\" }"
+        }
+      }
+    },
+    {
+      "name": "POST /api/payments/confirm",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/payments/confirm",
+        "description": "Auth: devotee. Confirm a payment after checkout; marks the booking paid and issues a receipt.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"bookingId\": \"AS-2026-0001\", \"orderId\": \"order_...\", \"paymentId\": \"pay_...\", \"signature\": \"...\" }"
+        }
+      }
+    },
+    {
+      "name": "POST /api/uploads/video",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/uploads/video",
+        "description": "Auth: admin. Upload a video file to blob storage; returns the public URL to attach to a booking."
+      }
+    }
+  ]
+}

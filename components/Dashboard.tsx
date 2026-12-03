@@ -123,12 +123,16 @@ export function Dashboard() {
     }
   }
 
-  async function advance(id: string) {
+  async function advance(id: string, videoUrl?: string) {
     setBusyId(id);
     setError(null);
     try {
       const res = onAuthLost(
-        await fetch(`/api/bookings/${id}/advance`, { method: "POST" })
+        await fetch(`/api/bookings/${id}/advance`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(videoUrl ? { videoUrl } : {}),
+        })
       );
       const data = await res.json();
       if (!res.ok) {

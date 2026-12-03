@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { createClient, type Client } from "@libsql/client";
 import fs from "fs";
 import path from "path";
@@ -56,6 +57,7 @@ function toBooking(row: Record<string, unknown>): Booking {
     booking_date: String(row.booking_date),
     amount: Number(row.amount),
     status: row.status as BookingStatus,
+    video_url: row.video_url == null ? null : String(row.video_url),
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   };
@@ -82,6 +84,7 @@ const SCHEMA = `
     booking_date TEXT NOT NULL,
     amount       INTEGER NOT NULL,
     status       TEXT NOT NULL,
+    video_url    TEXT, -- the booking's own puja recording (link or upload)
     created_at   TEXT NOT NULL,
     updated_at   TEXT NOT NULL
   );
@@ -101,10 +104,32 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS users (
     username      TEXT PRIMARY KEY,
     name          TEXT NOT NULL,
+    email         TEXT,
     phone         TEXT,
     role          TEXT NOT NULL, -- "admin" | "customer"
     password_hash TEXT NOT NULL,
     created_at    TEXT NOT NULL
+  );
+
+  -- One active OTP per identifier (email or phone), for passwordless login.
+  CREATE TABLE IF NOT EXISTS otp_codes (
+    identifier TEXT PRIMARY KEY, -- email address or phone (E.164-ish)
+    code_hash  TEXT NOT NULL,
+    channel    TEXT NOT NULL, -- how it was (mock-)delivered
+    expires_at TEXT NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+
+  -- Every email the system sends (or would send), real or mock.
+  CREATE TABLE IF NOT EXISTS email_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    booking_id TEXT, -- null for non-booking mail (e.g. OTP)
+    recipient  TEXT NOT NULL,
+    subject    TEXT NOT NULL,
+    message    TEXT NOT NULL,
+    channel    TEXT NOT NULL, -- "email" | "email-mock" | "email-failed"
+    created_at TEXT NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS priests (
@@ -210,6 +235,7 @@ async function seedIfEmpty(db: Client): Promise<void> {
       booking_date: row.date,
       amount: row.amount,
       status: row.status,
+      video_url: row.status === "Video Available" ? "/videos/sample-puja-video.mp4" : null,
       created_at: createdAt,
       updated_at: createdAt,
     };
@@ -229,12 +255,12 @@ async function seedIfEmpty(db: Client): Promise<void> {
 
 // Demo accounts. Admin runs the workflow dashboard; each customer sees only
 // the bookings made with their phone number. (Demo data, not real people.)
-const SEED_USERS: { username: string; name: string; phone: string | null; role: "admin" | "customer"; password: string }[] = [
-  { username: "admin", name: "Aaradhya Setu Admin", phone: null,            role: "admin",    password: "admin123" },
-  { username: "rohan", name: "Rohan Sharma",        phone: "+919830112233", role: "customer", password: "puja123" },
-  { username: "priya", name: "Priya Verma",         phone: "+919811445566", role: "customer", password: "puja123" },
-  { username: "sneha", name: "Sneha Iyer",          phone: "+919445667788", role: "customer", password: "puja123" },
-  { username: "kavya", name: "Kavya Nair",          phone: "+919847556600", role: "customer", password: "puja123" },
+const SEED_USERS: { username: string; name: string; email: string | null; phone: string | null; role: "admin" | "customer"; password: string }[] = [
+  { username: "admin", name: "Aaradhya Setu Admin", email: "team@aaradhyasetu.example",    phone: null,            role: "admin",    password: "admin123" },
+  { username: "rohan", name: "Rohan Sharma",        email: "rohan.sharma@example.com",     phone: "+919830112233", role: "customer", password: "puja123" },
+  { username: "priya", name: "Priya Verma",         email: "priya.verma@example.com",      phone: "+919811445566", role: "customer", password: "puja123" },
+  { username: "sneha", name: "Sneha Iyer",          email: "sneha.iyer@example.com",       phone: "+919445667788", role: "customer", password: "puja123" },
+  { username: "kavya", name: "Kavya Nair",          email: "kavya.nair@example.com",       phone: "+919847556600", role: "customer", password: "puja123" },
 ];
 
 async function seedUsersIfEmpty(db: Client): Promise<void> {
@@ -243,9 +269,9 @@ async function seedUsersIfEmpty(db: Client): Promise<void> {
   const now = new Date().toISOString();
   await db.batch(
     SEED_USERS.map((u) => ({
-      sql: `INSERT INTO users (username, name, phone, role, password_hash, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)`,
-      args: [u.username, u.name, u.phone, u.role, hashPassword(u.password), now],
+      sql: `INSERT INTO users (username, name, email, phone, role, password_hash, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      args: [u.username, u.name, u.email, u.phone, u.role, hashPassword(u.password), now],
     })),
     "write"
   );
@@ -282,8 +308,32 @@ export function getDb(): Promise<Client> {
         authToken: process.env.TURSO_AUTH_TOKEN,
       });
       await db.executeMultiple(SCHEMA);
+      // Migrations for databases created before these columns existed.
+      for (const stmt of [
+        "ALTER TABLE bookings ADD COLUMN video_url TEXT",
+        "ALTER TABLE users ADD COLUMN email TEXT",
+      ]) {
+        try {
+          await db.execute(stmt);
+        } catch {
+          // column already exists
+        }
+      }
       await seedIfEmpty(db);
       await seedUsersIfEmpty(db);
+      // Backfill emails for demo accounts created before the email column.
+      for (const u of SEED_USERS) {
+        if (!u.email) continue;
+        await db.execute({
+          sql: "UPDATE users SET email = ? WHERE username = ? AND (email IS NULL OR email = '')",
+          args: [u.email, u.username],
+        });
+      }
+      // Backfill the sample video on the completed seed booking.
+      await db.execute({
+        sql: "UPDATE bookings SET video_url = '/videos/sample-puja-video.mp4' WHERE id = 'AS-2026-0004' AND video_url IS NULL",
+        args: [],
+      });
       await seedPriestsIfEmpty(db);
       return db;
     })();
@@ -329,6 +379,7 @@ export async function getUserByUsername(username: string): Promise<User | null> 
   return {
     username: String(row.username),
     name: String(row.name),
+    email: row.email === null || row.email === undefined ? null : String(row.email),
     phone: row.phone === null ? null : String(row.phone),
     role: row.role as User["role"],
     password_hash: String(row.password_hash),
@@ -422,6 +473,7 @@ export async function createBooking(input: {
     booking_date: input.booking_date,
     amount: input.amount,
     status: "Booking Confirmed",
+    video_url: null,
     created_at: now,
     updated_at: now,
   };
@@ -463,7 +515,8 @@ export async function createBooking(input: {
  */
 export async function advanceBooking(
   id: string,
-  actor: string = "admin"
+  actor: string = "admin",
+  videoUrl?: string
 ): Promise<{
   booking: Booking;
   notification: Notification;
@@ -490,10 +543,20 @@ export async function advanceBooking(
       );
     }
 
+    // Reaching "Video Available" requires the puja's own recording: the
+    // admin attaches the video link (or upload URL) with the advance.
+    const effectiveVideo = videoUrl?.trim() || booking.video_url;
+    if (next === "Video Available" && !effectiveVideo) {
+      throw new WorkflowError(
+        400,
+        "Add the puja video (link or upload) before marking Video Available"
+      );
+    }
+
     const now = new Date().toISOString();
     const update = await tx.execute({
-      sql: "UPDATE bookings SET status = ?, updated_at = ? WHERE id = ? AND status = ?",
-      args: [next, now, id, booking.status],
+      sql: "UPDATE bookings SET status = ?, video_url = COALESCE(?, video_url), updated_at = ? WHERE id = ? AND status = ?",
+      args: [next, videoUrl?.trim() || null, now, id, booking.status],
     });
     if (Number(update.rowsAffected) !== 1) {
       // Someone else moved it between our read and write; treat as a conflict.
@@ -503,7 +566,12 @@ export async function advanceBooking(
       );
     }
 
-    const updated: Booking = { ...booking, status: next, updated_at: now };
+    const updated: Booking = {
+      ...booking,
+      status: next,
+      video_url: effectiveVideo ?? booking.video_url,
+      updated_at: now,
+    };
     const message = renderNotification(updated, next);
     const insert = await tx.execute({
       sql: `INSERT INTO notifications (booking_id, status, channel, recipient_phone, message, created_at)
@@ -533,6 +601,260 @@ export async function advanceBooking(
     await tx.rollback();
     throw err;
   }
+}
+
+// ---------------------------------------------------------------- users
+
+/** Look up a user by username, email or phone (one input, any kind). */
+export async function getUserByIdentifier(
+  identifier: string
+): Promise<User | null> {
+  const idf = identifier.trim().toLowerCase();
+  const db = await getDb();
+  const result = await db.execute({
+    sql: "SELECT * FROM users WHERE username = ? OR lower(email) = ? OR phone = ?",
+    args: [idf, idf, identifier.trim()],
+  });
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    username: String(row.username),
+    name: String(row.name),
+    email: row.email === null || row.email === undefined ? null : String(row.email),
+    phone: row.phone === null ? null : String(row.phone),
+    role: row.role as User["role"],
+    password_hash: String(row.password_hash),
+    created_at: String(row.created_at),
+  };
+}
+
+/**
+ * Self-service devotee sign-up. Creates a customer account; bookings made
+ * with the same phone number show up in their portal automatically.
+ */
+export async function createUserAccount(input: {
+  name: string;
+  email: string;
+  phone: string;
+  password: string;
+}): Promise<User> {
+  const name = input.name.trim();
+  const email = input.email.trim().toLowerCase();
+  const phone = input.phone.trim();
+  if (!name) throw new WorkflowError(400, "Name is required");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+    throw new WorkflowError(400, "A valid email is required");
+  if (!/^\+?\d{10,15}$/.test(phone.replace(/[\s-]/g, "")))
+    throw new WorkflowError(400, "A valid phone number is required");
+  if (input.password.length < 6)
+    throw new WorkflowError(400, "Password must be at least 6 characters");
+
+  // Username derived from the email's local part, made unique.
+  const db = await getDb();
+  const base = email.split("@")[0].replace(/[^a-z0-9._-]/g, "").slice(0, 24) || "devotee";
+  let username = base;
+  for (let i = 2; ; i++) {
+    const clash = await db.execute({
+      sql: "SELECT 1 FROM users WHERE username = ?",
+      args: [username],
+    });
+    if (clash.rows.length === 0) break;
+    username = `${base}${i}`;
+    if (i > 50) throw new WorkflowError(409, "Could not allocate a username");
+  }
+
+  const dup = await db.execute({
+    sql: "SELECT username FROM users WHERE lower(email) = ? OR phone = ?",
+    args: [email, phone],
+  });
+  if (dup.rows.length > 0)
+    throw new WorkflowError(
+      409,
+      "An account already exists for this email or phone - sign in instead"
+    );
+
+  const now = new Date().toISOString();
+  await db.execute({
+    sql: `INSERT INTO users (username, name, email, phone, role, password_hash, created_at)
+          VALUES (?, ?, ?, ?, 'customer', ?, ?)`,
+    args: [username, name, email, phone, hashPassword(input.password), now],
+  });
+  return (await getUserByIdentifier(username))!;
+}
+
+/** The devotee account (if any) that owns a phone number, for email delivery. */
+export async function getUserByPhone(phone: string): Promise<User | null> {
+  return getUserByIdentifier(phone);
+}
+
+// ---------------------------------------------------------------- videos
+
+/** Attach or replace the booking's own puja video (admin). */
+export async function setBookingVideo(
+  bookingId: string,
+  videoUrl: string,
+  actor: string
+): Promise<Booking> {
+  const url = videoUrl.trim();
+  if (!/^https?:\/\//.test(url) && !url.startsWith("/videos/"))
+    throw new WorkflowError(400, "Video must be an http(s) URL or an uploaded file");
+  const db = await getDb();
+  const booking = await getBooking(bookingId);
+  if (!booking) throw new WorkflowError(404, `Booking ${bookingId} not found`);
+  const now = new Date().toISOString();
+  await db.batch([
+    {
+      sql: "UPDATE bookings SET video_url = ?, updated_at = ? WHERE id = ?",
+      args: [url, now, bookingId],
+    },
+    {
+      sql: "INSERT INTO audit_log (booking_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
+      args: [bookingId, "video", actor, `Video attached: ${url.slice(0, 120)}`, now],
+    },
+  ]);
+  return (await getBooking(bookingId))!;
+}
+
+// ---------------------------------------------------------------- OTP login
+
+function sha256(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+/**
+ * Create a one-time login code for an existing account's email or phone.
+ * Returns the code so the caller can deliver it (email/WhatsApp/mock).
+ */
+export async function createOtp(
+  identifier: string
+): Promise<{ user: User; code: string }> {
+  const user = await getUserByIdentifier(identifier);
+  if (!user)
+    throw new WorkflowError(404, "No account found for that email or phone");
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const key = (user.email && identifier.includes("@") ? user.email : user.phone) ??
+    identifier.trim();
+  const now = new Date();
+  await db0executeOtp(key, code, now);
+  return { user, code };
+
+  async function db0executeOtp(k: string, c: string, d: Date) {
+    const db = await getDb();
+    await db.execute({
+      sql: `INSERT INTO otp_codes (identifier, code_hash, channel, expires_at, attempts, created_at)
+            VALUES (?, ?, 'pending', ?, 0, ?)
+            ON CONFLICT(identifier) DO UPDATE SET code_hash=excluded.code_hash, channel='pending', expires_at=excluded.expires_at, attempts=0, created_at=excluded.created_at`,
+      args: [k, sha256(c), new Date(d.getTime() + 10 * 60_000).toISOString(), d.toISOString()],
+    });
+  }
+}
+
+/** Stamp how the OTP was (mock-)delivered, for the audit trail. */
+export async function markOtpChannel(
+  identifier: string,
+  channel: string
+): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: "UPDATE otp_codes SET channel = ? WHERE identifier = ?",
+    args: [channel, identifier],
+  });
+}
+
+/**
+ * Verify a one-time code. Returns the user on success; throws 401 on a wrong
+ * code (max 5 attempts) and 410 on expiry. The row is deleted on success.
+ */
+export async function verifyOtp(
+  identifier: string,
+  code: string
+): Promise<User> {
+  const user = await getUserByIdentifier(identifier);
+  if (!user)
+    throw new WorkflowError(404, "No account found for that email or phone");
+  const key = (user.email && identifier.includes("@") ? user.email : user.phone) ??
+    identifier.trim();
+  const db = await getDb();
+  const row = (
+    await db.execute({
+      sql: "SELECT * FROM otp_codes WHERE identifier = ?",
+      args: [key],
+    })
+  ).rows[0] as unknown as Record<string, unknown> | undefined;
+  if (!row) throw new WorkflowError(401, "Request a new code first");
+  if (String(row.expires_at) < new Date().toISOString())
+    throw new WorkflowError(410, "That code expired - request a new one");
+  if (Number(row.attempts) >= 5)
+    throw new WorkflowError(429, "Too many tries - request a new code");
+  if (String(row.code_hash) !== sha256(code.trim())) {
+    await db.execute({
+      sql: "UPDATE otp_codes SET attempts = attempts + 1 WHERE identifier = ?",
+      args: [key],
+    });
+    throw new WorkflowError(401, "Wrong code");
+  }
+  await db.execute({
+    sql: "DELETE FROM otp_codes WHERE identifier = ?",
+    args: [key],
+  });
+  return user;
+}
+
+// ---------------------------------------------------------------- email log
+
+export interface EmailLogEntry {
+  id: number;
+  booking_id: string | null;
+  recipient: string;
+  subject: string;
+  message: string;
+  channel: string;
+  created_at: string;
+}
+
+/** Record an email (real or mock) in the log; returns the row id. */
+export async function logEmail(input: {
+  bookingId: string | null;
+  recipient: string;
+  subject: string;
+  message: string;
+  channel: string;
+}): Promise<number> {
+  const db = await getDb();
+  const res = await db.execute({
+    sql: `INSERT INTO email_log (booking_id, recipient, subject, message, channel, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)`,
+    args: [
+      input.bookingId,
+      input.recipient,
+      input.subject,
+      input.message,
+      input.channel,
+      new Date().toISOString(),
+    ],
+  });
+  return Number(res.lastInsertRowid);
+}
+
+/** All logged emails, newest first (for the outbox). */
+export async function listEmails(limit = 50): Promise<EmailLogEntry[]> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: "SELECT * FROM email_log ORDER BY id DESC LIMIT ?",
+    args: [limit],
+  });
+  return result.rows.map((r) => {
+    const row = r as unknown as Record<string, unknown>;
+    return {
+      id: Number(row.id),
+      booking_id: row.booking_id === null ? null : String(row.booking_id),
+      recipient: String(row.recipient),
+      subject: String(row.subject),
+      message: String(row.message),
+      channel: String(row.channel),
+      created_at: String(row.created_at),
+    };
+  });
 }
 
 // ---------------------------------------------------------------- mappers

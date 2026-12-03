@@ -4,6 +4,7 @@
   --ink: #242424;
   --muted: #6b7280;
   --line: #e5e7eb;
+  --code-bg: #f6f1e7;
   --bg: #faf7f2;
   --card: #ffffff;
   --wa-bubble: #dcf8c6;
@@ -869,6 +870,21 @@ tbody tr:last-child td {
   aspect-ratio: 16 / 9;
 }
 
+.video-embed {
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000;
+  aspect-ratio: 16 / 9;
+}
+
+.video-embed iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
 .video-note {
   margin-top: 10px;
   font-size: 12.5px;
@@ -970,12 +986,15 @@ a.watch-btn:hover {
 }
 
 .login-demo {
-  border-top: 1px dashed var(--line);
-  padding-top: 12px;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   font-size: 12.5px;
+  color: var(--ink);
 }
 
 .login-demo-row {
@@ -985,11 +1004,24 @@ a.watch-btn:hover {
 }
 
 .login-demo code {
-  background: #f6f1e7;
+  background: var(--card);
+  color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 1px 6px;
   font-size: 12px;
+  font-weight: 600;
+}
+
+.login-alt {
+  font-size: 13px;
+  margin: 0;
+  text-align: center;
+}
+
+.login-alt a {
+  color: var(--saffron-dark);
+  font-weight: 600;
 }
 
 /* ---------- user menu ---------- */
@@ -1081,6 +1113,7 @@ a.watch-btn:hover {
   --bg: #16181d;
   --card: #1f232a;
   --wa-bubble: #2a3942;
+  --code-bg: #2b3038;
 }
 [data-theme="dark"] body {
   background: var(--bg);
@@ -1570,4 +1603,42 @@ a.watch-btn:hover {
   .stepper .step-label {
     font-size: 11px;
   }
+}
+
+/* Attach-video controls inside the booking modal */
+
+.video-attach {
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.video-attach h3 {
+  margin-top: 0;
+}
+
+.video-attach-row {
+  display: flex;
+  gap: 8px;
+}
+
+.video-attach-row input[type="text"],
+.video-attach-row input:not([type]) {
+  flex: 1;
+}
+
+.video-attach-row .btn {
+  white-space: nowrap;
+}
+
+/* API docs sample bodies */
+
+.api-body {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  background: var(--code-bg, rgba(127, 127, 127, 0.12));
+  border-radius: 8px;
+  font-size: 12px;
+  overflow-x: auto;
 }

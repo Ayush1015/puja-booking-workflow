@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listNotifications } from "@/lib/db";
+import { listNotifications, listEmails } from "@/lib/db";
 import { adminGuard } from "@/lib/auth";
 
 export const runtime = "nodejs";
@@ -11,5 +11,10 @@ export async function GET(req: NextRequest) {
   const denied = await adminGuard();
   if (denied) return denied;
   const bookingId = req.nextUrl.searchParams.get("booking_id") ?? undefined;
-  return NextResponse.json({ notifications: await listNotifications(bookingId) });
+  const [notifications, emails] = await Promise.all([
+    listNotifications(bookingId),
+    // The email log is only needed for the full outbox view, not per-booking.
+    bookingId ? Promise.resolve([]) : listEmails(),
+  ]);
+  return NextResponse.json({ notifications, emails });
 }

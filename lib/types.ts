@@ -18,6 +18,7 @@ export interface Booking {
   booking_date: string; // ISO date (yyyy-mm-dd) the puja is scheduled for
   amount: number; // INR
   status: AnyStatus;
+  video_url: string | null; // the booking's own puja recording
   created_at: string; // ISO timestamp (UTC)
   updated_at: string; // ISO timestamp (UTC)
 }
@@ -27,7 +28,8 @@ export type UserRole = "admin" | "customer";
 export interface User {
   username: string;
   name: string;
-  phone: string | null; // customers: matches bookings.phone
+  email: string | null; // for email notifications + email/OTP login
+  phone: string | null; // customers: matches bookings.phone; also OTP login
   role: UserRole;
   password_hash: string;
   created_at: string;

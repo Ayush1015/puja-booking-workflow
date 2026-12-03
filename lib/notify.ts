@@ -62,6 +62,26 @@ export async function deliver(
   db: Client,
   notification: Notification
 ): Promise<Notification> {
+  // Email companion: if the devotee's account has an email, they also get
+  // every status message by email (real via Brevo when configured, logged
+  // as "email-mock" otherwise). Dynamic imports avoid a module cycle with
+  // db.ts, which imports this file.
+  try {
+    const { getUserByPhone } = await import("./db.ts");
+    const { sendEmail, emailSubjectFor } = await import("./notify-email.ts");
+    const account = await getUserByPhone(notification.recipient_phone);
+    if (account?.email) {
+      await sendEmail({
+        to: account.email,
+        subject: emailSubjectFor(notification.booking_id, notification.status),
+        text: notification.message,
+        bookingId: notification.booking_id,
+      });
+    }
+  } catch (err) {
+    console.error(`[notify] email companion failed for ${notification.booking_id}:`, err);
+  }
+
   if (!whatsappConfigured()) return notification; // stays "whatsapp-mock"
 
   const result = await sendWhatsApp(notification.recipient_phone, notification.message);
@@ -74,4 +94,17 @@ export async function deliver(
     args: [channel, notification.id],
   });
   return { ...notification, channel };
+}
+
+/** Send a login OTP over WhatsApp. Returns true when Meta accepted it. */
+export async function deliverOtpWhatsApp(
+  phone: string,
+  message: string
+): Promise<boolean> {
+  if (!whatsappConfigured()) return false;
+  const result = await sendWhatsApp(phone, message);
+  if (!result.ok) {
+    console.error(`[notify] OTP WhatsApp send failed: ${result.error}`);
+  }
+  return result.ok;
 }

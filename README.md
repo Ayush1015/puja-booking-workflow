@@ -45,14 +45,27 @@ Two sign-in roles share one login page (`/login`):
   received, and the puja video once available. A customer opening another
   devotee's video link sees a privacy notice instead.
 
-Demo accounts (seeded): `admin / admin123` for the team, and devotees
-`sneha`, `priya`, `rohan`, `kavya` with password `puja123`. Passwords are
-hashed with scrypt (per-user salt); sessions are HMAC-signed http-only
-cookies - no external auth service, nothing to install.
+**Real accounts.** Devotees can create their own account at `/signup`
+(name, email, phone, password) and sign in with **username, email or phone
+number** - one identifier field. There is also a passwordless option at
+`/login/otp`: a 6-digit code delivered by email (or WhatsApp when Meta
+credentials are set), hashed in the database with a 10-minute expiry and
+5 attempts. Passwords are hashed with scrypt (per-user salt); sessions are
+HMAC-signed http-only cookies.
 
-The puja video itself lives at `/video/<booking-id>`: an in-app page that
-plays the booking's recording (a self-hosted sample file in this demo). The
-"Video Available" WhatsApp message links straight to it.
+Demo accounts (seeded): `admin / admin123` for the team, and devotees
+`sneha`, `priya`, `rohan`, `kavya` with password `puja123` (their seeded
+emails like `sneha.iyer@example.com` and phones like `+919445667788` work
+as identifiers too). In demo mode the OTP screen shows the code, so the
+flow is testable with no external provider.
+
+**Per-booking videos.** When the admin advances a booking to "Video
+Available" they must attach that puja's own recording: upload the video
+file (stored in Vercel Blob) or paste a YouTube / Google Drive link. The
+devotee's page at `/video/<booking-id>` plays that booking's own video -
+uploaded files stream directly, YouTube/Drive links embed - and the "Video
+Available" WhatsApp + email link straight to it. Customers only ever see
+their own bookings' videos.
 
 ## Extended features
 
@@ -106,7 +119,7 @@ plays the booking's recording (a self-hosted sample file in this demo). The
 - **Loading states and feedback** - skeleton cards/rows while fetching,
   toast messages for every success and error, Esc/backdrop to close dialogs,
   visible focus styles.
-- **Unit tests** - `npm test` runs 27 tests over the state machine, the
+- **Unit tests** - `npm test` runs 36 tests over the state machine, the
   templates, the data layer (including the idempotency guarantees), auth and
   the delivery fallback - using Node's built-in test runner, no framework to
   install.
@@ -182,6 +195,34 @@ variables everything stays on the mock - the workflow never depends on the
 network. Meta's temporary token expires after 24 hours; a permanent token
 comes from a Meta system user when needed.
 
+## Going live with real email
+
+Every status change also emails the devotee. Without configuration the email
+is stored in the log with channel `email-mock` (see the Outbox page). To send
+real emails with Brevo's free tier (300 emails/day, no card):
+
+1. Create a free account at <https://www.brevo.com> and verify your sender
+   address (Settings > Senders, e.g. your Gmail).
+2. Create an API key (SMTP & API > API Keys).
+3. Set `BREVO_API_KEY` and `EMAIL_FROM` (the verified sender address) as
+   Vercel env vars and redeploy.
+
+Rows then stamp `email` (or `email-failed` with the provider error kept in
+the log). Login OTP codes go through the same path.
+
+## Video uploads (Vercel Blob)
+
+Pasting a YouTube/Drive link always works with zero setup. Direct file
+uploads need a free Vercel Blob store (1 GB on the Hobby plan):
+
+1. Vercel dashboard > Storage > Create Database > Blob, connect it to this
+   project - Vercel sets `BLOB_READ_WRITE_TOKEN` automatically.
+2. Redeploy. The upload button in the booking dialog then returns a public
+   blob URL that is attached to the booking.
+
+Without the store the upload endpoint returns `501` and the UI asks for a
+pasted link instead, so the workflow is never blocked.
+
 ## API
 
 | Method | Route | Purpose |
@@ -203,8 +244,16 @@ comes from a Meta system user when needed.
 | GET | `/api/bookings.csv` | CSV export of all bookings |
 | GET | `/api/cron/reminders` | Daily cron: 24h reminders (bearer `CRON_SECRET` or admin) |
 | POST | `/api/reminders/run` | Manually send due reminders (admin) |
-| POST | `/api/auth/login` | Verify credentials, set the session cookie |
+| POST | `/api/auth/login` | Verify credentials (username, email or phone), set the session cookie |
 | POST | `/api/auth/logout` | Clear the session cookie |
+| POST | `/api/auth/signup` | Create a devotee account (scrypt-hashed password), sign in immediately |
+| POST | `/api/auth/otp/request` | Send a 6-digit login code by email/WhatsApp (mock in demo mode) |
+| POST | `/api/auth/otp/verify` | Verify the code and sign in |
+| POST | `/api/bookings/:id/video` | Attach/replace the booking's own puja video (admin) |
+| POST | `/api/uploads/video` | Upload a video file to blob storage (admin) |
+
+The same table with sample request bodies is rendered in-app at `/api-docs`,
+and `public/postman-collection.json` imports straight into Postman.
 
 All admin routes require an admin session (`401` signed out, `403` for
 customers). Devotee routes (`rate`, `request`, `payments`, receipt) require
@@ -217,7 +266,31 @@ curl -X POST http://localhost:3000/api/bookings/AS-2026-0001/advance
 ```
 
 Errors: `404` unknown booking, `409` already at the final state (or a
-concurrent change), `400` invalid create payload.
+concurrent change / duplicate account), `400` invalid payload - including
+advancing to "Video Available" without a video.
+
+## Backend architecture
+
+The backend is a clean REST API built on Next.js route handlers
+(`app/api/**/route.ts`) - same repo, same deploy, no separate server to
+host or pay for:
+
+- **Routes** validate input, call the data layer and shape errors. A shared
+  `WorkflowError(status, message)` becomes a consistent JSON error.
+- **`lib/db.ts`** is the data layer: all SQL lives here (Turso / libSQL),
+  with transactions around multi-write operations (advance + notification,
+  create + confirmation) and schema migrations that run idempotently at
+  startup.
+- **`lib/auth.ts`** is the auth middleware: `getSessionUser()` verifies the
+  HMAC-signed cookie, `adminGuard()` protects admin routes, and devotee
+  routes check booking ownership against the session's phone.
+- **`lib/notify.ts` / `lib/notify-email.ts` / `lib/video.ts`** are services
+  for WhatsApp, email and video-source classification - each is
+  real-when-configured with a working mock fallback.
+
+A separately hosted Express/FastAPI server was deliberately **not** used:
+it would add a second deploy, CORS and cold-start cost on free tiers while
+adding no capability the route handlers don't already provide.
 
 ## Project structure
 
