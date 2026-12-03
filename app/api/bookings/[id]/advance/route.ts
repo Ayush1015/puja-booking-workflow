@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { advanceBooking, WorkflowError } from "@/lib/db";
+import { adminGuard } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,6 +12,8 @@ export async function POST(
   _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const denied = await adminGuard();
+  if (denied) return denied;
   const { id } = await params;
   try {
     const result = await advanceBooking(id);

@@ -14,6 +14,14 @@ function formatDate(isoDate: string): string {
   });
 }
 
+// Links inside notifications point back at the app. NEXT_PUBLIC_APP_URL is
+// set in production so the WhatsApp message carries an absolute, clickable
+// link; in local development it falls back to a relative path.
+function appUrl(path: string): string {
+  const base = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
+  return `${base}${path}`;
+}
+
 const templates: Record<BookingStatus, (b: Booking) => string> = {
   "Booking Confirmed": (b) =>
     `Namaste ${b.devotee_name}! 🙏 Your booking ${b.id} for ${b.puja_name} on ` +
@@ -32,8 +40,8 @@ const templates: Record<BookingStatus, (b: Booking) => string> = {
 
   "Video Available": (b) =>
     `Namaste ${b.devotee_name}! The video of your ${b.puja_name} (Booking ` +
-    `${b.id}) is now available. Watch it here: ` +
-    `https://www.aaradhyasetu.com/my-puja/${b.id} - Aaradhya Setu`,
+    `${b.id}) is now available. Watch it here: ${appUrl(`/video/${b.id}`)} ` +
+    `- Aaradhya Setu`,
 };
 
 /** Render the notification message for a booking entering `status`. */

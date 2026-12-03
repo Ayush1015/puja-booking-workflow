@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import type { Booking } from "@/lib/types";
 import { nextStatus } from "@/lib/workflow";
 import { fmtDate, inr } from "@/lib/format";
@@ -107,7 +108,12 @@ export function BookingsTable({
                         {busyId === b.id ? "Updating..." : `Mark ${next}`}
                       </button>
                     ) : (
-                      <span className="done">Workflow complete</span>
+                      <div className="done-cell">
+                        <span className="done">Workflow complete</span>
+                        <Link className="watch-link" href={`/video/${b.id}`}>
+                          Watch video
+                        </Link>
+                      </div>
                     )}
                   </td>
                 </tr>

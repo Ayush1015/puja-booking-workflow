@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createBooking, listBookings } from "@/lib/db";
+import { adminGuard } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // GET /api/bookings?q=<text>&status=<status>
 export async function GET(req: NextRequest) {
+  const denied = await adminGuard();
+  if (denied) return denied;
   const q = req.nextUrl.searchParams.get("q") ?? undefined;
   const status = req.nextUrl.searchParams.get("status") ?? undefined;
   return NextResponse.json({ bookings: await listBookings({ q, status }) });
@@ -13,6 +16,8 @@ export async function GET(req: NextRequest) {
 
 // POST /api/bookings  { devotee_name, phone, puja_name, booking_date, amount }
 export async function POST(req: NextRequest) {
+  const denied = await adminGuard();
+  if (denied) return denied;
   let body: Record<string, unknown>;
   try {
     body = await req.json();

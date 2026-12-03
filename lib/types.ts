@@ -18,6 +18,26 @@ export interface Booking {
   updated_at: string; // ISO timestamp (UTC)
 }
 
+export type UserRole = "admin" | "customer";
+
+export interface User {
+  username: string;
+  name: string;
+  phone: string | null; // customers: matches bookings.phone
+  role: UserRole;
+  password_hash: string;
+  created_at: string;
+}
+
+/** What the signed session cookie carries (HMAC-signed, no server state). */
+export interface SessionUser {
+  sub: string; // username
+  name: string;
+  role: UserRole;
+  phone: string | null;
+  exp: number; // expiry, ms since epoch
+}
+
 export interface Notification {
   id: number;
   booking_id: string;

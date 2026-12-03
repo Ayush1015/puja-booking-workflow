@@ -1,0 +1,102 @@
+"use client";
+
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+
+/**
+ * Sign-in for both roles: the Aaradhya Setu team (admin) lands on the
+ * workflow dashboard, devotees (customer) land on their own puja page.
+ * Demo accounts are listed right on the card so the reviewer can try both.
+ */
+function LoginForm() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setError(data.error ?? "Sign in failed");
+      setBusy(false);
+      return;
+    }
+    const data = await res.json();
+    const next = params.get("next");
+    router.push(next && next.startsWith("/") ? next : data.user.role === "admin" ? "/" : "/my");
+    router.refresh();
+  }
+
+  return (
+    <form className="login-card" onSubmit={submit}>
+      <div className="login-brand">
+        <span className="brand-mark">🪔</span>
+        <h1>Aaradhya Setu</h1>
+        <p className="muted">Sign in to continue</p>
+      </div>
+
+      <label>
+        Username
+        <input
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          autoComplete="username"
+          autoFocus
+          required
+        />
+      </label>
+      <label>
+        Password
+        <input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="current-password"
+          required
+        />
+      </label>
+
+      {error && <p className="login-error">{error}</p>}
+
+      <button className="btn btn-block" disabled={busy}>
+        {busy ? "Signing in..." : "Sign in"}
+      </button>
+
+      <div className="login-demo">
+        <span className="muted">Demo accounts</span>
+        <div className="login-demo-row">
+          <span>
+            Team (admin): <code>admin / admin123</code>
+          </span>
+          <span>
+            Devotee: <code>sneha / puja123</code>
+          </span>
+        </div>
+        <span className="muted login-demo-note">
+          Devotees sign in with their first name; their page shows only their
+          own bookings.
+        </span>
+      </div>
+    </form>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <div className="login-wrap">
+      <Suspense>
+        <LoginForm />
+      </Suspense>
+    </div>
+  );
+}

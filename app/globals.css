@@ -818,3 +818,255 @@ tbody tr:last-child td {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- puja video page ---------- */
+
+.video-page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 32px 20px 64px;
+}
+
+.video-back {
+  display: inline-block;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+  margin-bottom: 16px;
+}
+
+.video-back:hover {
+  color: var(--saffron-dark);
+}
+
+.video-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 24px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.06);
+  animation: fade-up 0.35s ease both;
+}
+
+.video-card h1 {
+  margin: 0 0 6px;
+  font-size: 22px;
+}
+
+.video-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.video-frame {
+  width: 100%;
+  border-radius: 10px;
+  background: #000;
+  display: block;
+  aspect-ratio: 16 / 9;
+}
+
+.video-note {
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+
+/* "Watch video" entry points on the dashboard */
+
+.done-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.watch-link {
+  color: var(--saffron-dark);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.watch-link:hover {
+  text-decoration: underline;
+}
+
+a.watch-btn {
+  text-align: center;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+a.watch-btn:hover {
+  text-decoration: none;
+}
+
+/* ---------- login ---------- */
+
+.login-wrap {
+  min-height: 70vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 28px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.06);
+  animation: fade-up 0.35s ease both;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.login-brand {
+  text-align: center;
+  margin-bottom: 4px;
+}
+
+.login-brand .brand-mark {
+  font-size: 30px;
+}
+
+.login-brand h1 {
+  margin: 6px 0 2px;
+  font-size: 22px;
+}
+
+.login-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.login-card input {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 14px;
+  background: #fff;
+}
+
+.login-card input:focus {
+  outline: none;
+  border-color: var(--saffron);
+  box-shadow: 0 0 0 3px rgba(224, 123, 0, 0.18);
+}
+
+.login-error {
+  color: #b42318;
+  font-size: 13px;
+  margin: 0;
+}
+
+.login-demo {
+  border-top: 1px dashed var(--line);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.login-demo-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.login-demo code {
+  background: #f6f1e7;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 12px;
+}
+
+/* ---------- user menu ---------- */
+
+.user-menu {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.user-chip {
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.user-role {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--saffron-dark);
+  background: #fdf0dd;
+  border: 1px solid #f3d9ae;
+  border-radius: 999px;
+  padding: 2px 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.logout-btn {
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.logout-btn:hover {
+  color: #b42318;
+  border-color: #f0c4bd;
+}
+
+/* ---------- devotee portal ---------- */
+
+.my-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 18px;
+  max-width: 760px;
+}
+
+.my-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 22px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.06);
+  animation: fade-up 0.35s ease both;
+}
+
+.my-card h2 {
+  margin: 0 0 4px;
+  font-size: 19px;
+}
+
+.my-card h3 {
+  font-size: 14px;
+  margin: 18px 0 10px;
+}
+
+.my-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}

@@ -28,8 +28,31 @@ back. The state machine lives in `lib/workflow.ts` as a single ordered list.
 - **Notification history saved and displayed** - `notifications` table;
   per-booking history in the details dialog and a WhatsApp-style outbox at
   `/outbox`.
-- **Mock WhatsApp** - channel is `whatsapp-mock`; messages are rendered and
-  stored but no external API is called.
+- **Mock or real WhatsApp** - by default messages are rendered and stored
+  with channel `whatsapp-mock`. Set two env vars and the same notifications
+  go out over the real Meta WhatsApp Cloud API (see "Going live with real
+  WhatsApp").
+
+## Roles and login
+
+Two sign-in roles share one login page (`/login`):
+
+- **Admin (Aaradhya Setu team)** - the workflow dashboard, outbox, stats and
+  all admin APIs. Every admin API returns `401`/`403` without an admin
+  session, and the dashboard pages redirect to `/login`.
+- **Customer (devotee)** - `/my`, a portal showing only the bookings made
+  with their phone number: live status stepper, the WhatsApp messages they
+  received, and the puja video once available. A customer opening another
+  devotee's video link sees a privacy notice instead.
+
+Demo accounts (seeded): `admin / admin123` for the team, and devotees
+`sneha`, `priya`, `rohan`, `kavya` with password `puja123`. Passwords are
+hashed with scrypt (per-user salt); sessions are HMAC-signed http-only
+cookies - no external auth service, nothing to install.
+
+The puja video itself lives at `/video/<booking-id>`: an in-app page that
+plays the booking's recording (a self-hosted sample file in this demo). The
+"Video Available" WhatsApp message links straight to it.
 
 ## Quality-of-life features
 
@@ -48,9 +71,10 @@ back. The state machine lives in `lib/workflow.ts` as a single ordered list.
 - **Loading states and feedback** - skeleton cards/rows while fetching,
   toast messages for every success and error, Esc/backdrop to close dialogs,
   visible focus styles.
-- **Unit tests** - `npm test` runs 11 tests over the state machine, the
-  templates and the database layer (including the idempotency guarantees)
-  using Node's built-in test runner - no test framework to install.
+- **Unit tests** - `npm test` runs 16 tests over the state machine, the
+  templates, the data layer (including the idempotency guarantees), auth and
+  the delivery fallback - using Node's built-in test runner, no framework to
+  install.
 
 ## Tech stack
 
@@ -67,13 +91,16 @@ Requires Node.js 22.6+ (tests use Node's built-in TypeScript type stripping).
 
 ```bash
 npm install
-npm run dev     # http://localhost:3000
-npm test        # 11 unit tests
+npm run dev     # http://localhost:3000 (redirects to /login)
+npm test        # 16 unit tests
 ```
 
-The database is created and seeded with 8 sample bookings on first run. For a
-production build: `npm run build && npm start`. To reset the demo data, stop
-the server and delete `data/aaradhya.db`.
+Sign in as `admin / admin123` for the workflow dashboard, or as a devotee
+(`sneha / puja123`) for the customer portal.
+
+The database is created and seeded with 8 sample bookings and the demo
+accounts on first run. For a production build: `npm run build && npm start`.
+To reset the demo data, stop the server and delete `data/aaradhya.db`.
 
 ## Deploy (Vercel + Turso)
 
@@ -84,9 +111,33 @@ variables:
 | --- | --- |
 | `TURSO_DATABASE_URL` | `libsql://<your-database>.turso.io` |
 | `TURSO_AUTH_TOKEN` | database auth token from the Turso dashboard |
+| `AUTH_SECRET` | any random string; signs the session cookies |
+| `NEXT_PUBLIC_APP_URL` | e.g. `https://your-app.vercel.app` - makes WhatsApp message links absolute |
 
-Without them the app falls back to the local SQLite file, which is exactly
-what you want for local development.
+Without the Turso variables the app falls back to the local SQLite file,
+which is exactly what you want for local development.
+
+## Going live with real WhatsApp
+
+By default every notification is stored with channel `whatsapp-mock` and no
+message leaves the app. To send real WhatsApp messages via Meta's WhatsApp
+Cloud API (free test number, no paid service):
+
+1. Create a developer app at <https://developers.facebook.com> and add the
+   **WhatsApp** product.
+2. In the WhatsApp quickstart, copy the **temporary access token** and the
+   **phone number ID** of the free test number.
+3. Add your own phone number under **recipient numbers** and verify it (the
+   free test number can only message verified recipients).
+4. Set `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID` in the
+   environment (Vercel project settings, or `.env` locally) and restart.
+
+That is all: `lib/notify.ts` detects the credentials and delivers every new
+notification over the Cloud API, stamping the stored row `whatsapp` (or
+`whatsapp-failed` with the error logged if Meta rejects it). Without the
+variables everything stays on the mock - the workflow never depends on the
+network. Meta's temporary token expires after 24 hours; a permanent token
+comes from a Meta system user when needed.
 
 ## API
 
@@ -98,6 +149,11 @@ what you want for local development.
 | POST | `/api/bookings/:id/advance` | Move one step forward; returns updated booking + the notification created |
 | GET | `/api/notifications?booking_id=` | Notification history (all, or one booking) |
 | GET | `/api/stats` | Totals for the stat cards |
+| POST | `/api/auth/login` | Verify credentials, set the session cookie |
+| POST | `/api/auth/logout` | Clear the session cookie |
+
+All `/api/bookings`, `/api/notifications` and `/api/stats` routes require an
+admin session (`401` signed out, `403` for customers).
 
 Example:
 
@@ -112,28 +168,37 @@ concurrent change), `400` invalid create payload.
 
 ```
 app/
-  page.tsx                Admin dashboard (composes the components below)
-  outbox/page.tsx         Mock WhatsApp outbox (chat-bubble view)
+  page.tsx                Admin dashboard guard -> components/Dashboard.tsx
+  login/page.tsx          Shared sign-in for both roles
+  my/page.tsx             Devotee portal (own bookings, status, messages, video)
+  video/[id]/page.tsx     Puja video page (private to the devotee + team)
+  outbox/page.tsx         Mock WhatsApp outbox guard -> components/Outbox.tsx
   api/bookings/...        REST endpoints (list/create, details, advance)
   api/notifications/...   Notification history endpoint
   api/stats/...           Dashboard totals endpoint
+  api/auth/...            Login / logout endpoints
 components/
-  BookingsTable.tsx       Sortable table with the advance action
+  Dashboard.tsx           Admin dashboard (table, dialogs, stats, activity)
+  BookingsTable.tsx       Sortable table with advance + watch-video actions
   BookingModal.tsx        Details dialog: stepper, facts, history, advance
   NewBookingModal.tsx     Validated create-booking form
-  StatsBar.tsx            Stat cards (with skeleton loading)
-  ActivityFeed.tsx        Recent notifications
-  StatusBadge.tsx, Toast.tsx
+  Outbox.tsx              WhatsApp-style outbox (chat bubbles)
+  StatsBar.tsx, ActivityFeed.tsx, StatusBadge.tsx, Toast.tsx, UserMenu.tsx
 lib/
   workflow.ts             The state machine (ordered states, nextStatus)
   templates.ts            Notification templates (one per state)
+  notify.ts               Delivery: real WhatsApp Cloud API or mock fallback
+  auth.ts                 Sessions (HMAC cookie), login, role guards
+  password.ts             scrypt password hashing
   db.ts                   SQLite schema, seed data, queries, advanceBooking()
   format.ts               ₹/date/time formatting helpers
   types.ts                Shared domain types
+public/videos/            Sample puja recording for the video page
 test/
   workflow.test.ts        State machine
-  templates.test.ts       Template requirements (name, puja, booking ID)
+  templates.test.ts       Template requirements (name, puja, booking ID, links)
   db.test.ts              Data layer, incl. full chain + 409/404 + idempotency
+  auth.test.ts            Password hashing, seeded roles, portal scoping, mock fallback
 screenshots/              UI screenshots (dashboard, dialogs, outbox)
 ```
 
@@ -149,9 +214,17 @@ screenshots/              UI screenshots (dashboard, dialogs, outbox)
   state or send the same notification twice.
 - **Timestamps stored in UTC, rendered in Asia/Kolkata** - the database never
   depends on the server's local timezone.
-- **Channel field on notifications** - today's value is `whatsapp-mock`;
-  swapping in the real WhatsApp Cloud API later only changes the delivery
-  step, not the workflow or templates.
+- **Channel field on notifications** - `whatsapp-mock` in demo mode,
+  `whatsapp` once the Cloud API delivers for real; the workflow and
+  templates never change, only delivery (`lib/notify.ts`). Delivery happens
+  after the transaction commits, so a WhatsApp outage can never roll back a
+  status change.
+- **Stateless auth, two roles** - scrypt-hashed passwords in the `users`
+  table and an HMAC-signed cookie (`lib/auth.ts`); no session store, no
+  external auth service, and every admin API/page enforces the role.
+- **Customer data is scoped by phone number** - the portal query
+  (`listBookingsByPhone`) filters server-side; customers never receive other
+  devotees' data, and the video page re-checks ownership.
 - **CSS-only animations** - transitions and keyframes with staggered delays
   (`--i` custom property) give the UI its motion without a JavaScript
   animation library, and a `prefers-reduced-motion` query disables them for

@@ -1,9 +1,11 @@
 import { createClient, type Client } from "@libsql/client";
 import fs from "fs";
 import path from "path";
-import type { Booking, BookingStatus, Notification } from "./types";
+import type { Booking, BookingStatus, Notification, User } from "./types";
 import { WORKFLOW, nextStatus } from "./workflow.ts";
 import { renderNotification } from "./templates.ts";
+import { hashPassword } from "./password.ts";
+import { deliver } from "./notify.ts";
 
 // Storage is libSQL (SQLite dialect) everywhere:
 //   - local dev: a plain SQLite file at ./data/aaradhya.db ("file:" URL)
@@ -82,6 +84,15 @@ const SCHEMA = `
     -- One notification per booking per state: makes "advance" idempotent.
     UNIQUE (booking_id, status)
   );
+
+  CREATE TABLE IF NOT EXISTS users (
+    username      TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    phone         TEXT,
+    role          TEXT NOT NULL, -- "admin" | "customer"
+    password_hash TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+  );
 `;
 
 interface SeedRow {
@@ -147,6 +158,30 @@ async function seedIfEmpty(db: Client): Promise<void> {
   await db.batch(statements, "write");
 }
 
+// Demo accounts. Admin runs the workflow dashboard; each customer sees only
+// the bookings made with their phone number. (Demo data, not real people.)
+const SEED_USERS: { username: string; name: string; phone: string | null; role: "admin" | "customer"; password: string }[] = [
+  { username: "admin", name: "Aaradhya Setu Admin", phone: null,            role: "admin",    password: "admin123" },
+  { username: "rohan", name: "Rohan Sharma",        phone: "+919830112233", role: "customer", password: "puja123" },
+  { username: "priya", name: "Priya Verma",         phone: "+919811445566", role: "customer", password: "puja123" },
+  { username: "sneha", name: "Sneha Iyer",          phone: "+919445667788", role: "customer", password: "puja123" },
+  { username: "kavya", name: "Kavya Nair",          phone: "+919847556600", role: "customer", password: "puja123" },
+];
+
+async function seedUsersIfEmpty(db: Client): Promise<void> {
+  const count = await db.execute("SELECT COUNT(*) AS n FROM users");
+  if (Number(count.rows[0].n) > 0) return;
+  const now = new Date().toISOString();
+  await db.batch(
+    SEED_USERS.map((u) => ({
+      sql: `INSERT INTO users (username, name, phone, role, password_hash, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)`,
+      args: [u.username, u.name, u.phone, u.role, hashPassword(u.password), now],
+    })),
+    "write"
+  );
+}
+
 export function getDb(): Promise<Client> {
   if (!globalForDb.__dbp) {
     globalForDb.__dbp = (async () => {
@@ -159,6 +194,7 @@ export function getDb(): Promise<Client> {
       });
       await db.executeMultiple(SCHEMA);
       await seedIfEmpty(db);
+      await seedUsersIfEmpty(db);
       return db;
     })();
   }
@@ -188,6 +224,34 @@ export async function listBookings(
   const result = await db.execute({
     sql: `SELECT * FROM bookings ${where} ORDER BY booking_date ASC, id ASC`,
     args,
+  });
+  return result.rows.map((r) => toBooking(r as unknown as Record<string, unknown>));
+}
+
+export async function getUserByUsername(username: string): Promise<User | null> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: "SELECT * FROM users WHERE username = ?",
+    args: [username],
+  });
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    username: String(row.username),
+    name: String(row.name),
+    phone: row.phone === null ? null : String(row.phone),
+    role: row.role as User["role"],
+    password_hash: String(row.password_hash),
+    created_at: String(row.created_at),
+  };
+}
+
+/** The customer portal lists only the bookings made with this phone number. */
+export async function listBookingsByPhone(phone: string): Promise<Booking[]> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: "SELECT * FROM bookings WHERE phone = ? ORDER BY booking_date ASC, id ASC",
+    args: [phone],
   });
   return result.rows.map((r) => toBooking(r as unknown as Record<string, unknown>));
 }
@@ -288,6 +352,15 @@ export async function createBooking(input: {
     ],
     "write"
   );
+  // Deliver the confirmation (real WhatsApp when configured, else mock).
+  const inserted = await db.execute({
+    sql: "SELECT * FROM notifications WHERE booking_id = ? AND status = ?",
+    args: [id, "Booking Confirmed"],
+  });
+  await deliver(
+    db,
+    toNotification(inserted.rows[0] as unknown as Record<string, unknown>)
+  );
   return booking;
 }
 
@@ -351,12 +424,13 @@ export async function advanceBooking(id: string): Promise<{
     });
 
     await tx.commit();
-    return {
-      booking: updated,
-      notification: toNotification(
-        notifRow.rows[0] as unknown as Record<string, unknown>
-      ),
-    };
+    // Deliver after commit: network I/O never blocks the workflow, and a
+    // WhatsApp failure can never roll back a confirmed status change.
+    const notification = await deliver(
+      db,
+      toNotification(notifRow.rows[0] as unknown as Record<string, unknown>)
+    );
+    return { booking: updated, notification };
   } catch (err) {
     await tx.rollback();
     throw err;

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getBooking, listNotifications } from "@/lib/db";
+import { adminGuard } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,6 +10,8 @@ export async function GET(
   _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const denied = await adminGuard();
+  if (denied) return denied;
   const { id } = await params;
   const booking = await getBooking(id);
   if (!booking) {

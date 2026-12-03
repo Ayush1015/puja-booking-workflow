@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import Link from "next/link";
 import type { Booking, Notification } from "@/lib/types";
 import { WORKFLOW, nextStatus } from "@/lib/workflow";
 import { fmtDate, fmtTs, inr } from "@/lib/format";
@@ -93,7 +94,7 @@ export function BookingModal({
           </div>
         </div>
 
-        {next && (
+        {next ? (
           <button
             className="btn btn-block"
             disabled={busy}
@@ -101,6 +102,13 @@ export function BookingModal({
           >
             {busy ? "Updating..." : `Advance to ${next}`}
           </button>
+        ) : (
+          <Link
+            className="btn btn-block watch-btn"
+            href={`/video/${detail.booking.id}`}
+          >
+            Watch the puja video
+          </Link>
         )}
 
         <h3>Notification history</h3>

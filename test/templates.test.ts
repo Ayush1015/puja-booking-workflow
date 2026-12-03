@@ -32,7 +32,19 @@ test("the confirmation template includes the puja date in en-IN format", () => {
 
 test("the video template links to the booking's video page", () => {
   const msg = renderNotification(booking, "Video Available");
-  assert.ok(
-    msg.includes("https://www.aaradhyasetu.com/my-puja/AS-2026-0042")
-  );
+  assert.ok(msg.includes("/video/AS-2026-0042"));
+});
+
+test("the video link is absolute when NEXT_PUBLIC_APP_URL is set", () => {
+  process.env.NEXT_PUBLIC_APP_URL = "https://puja-booking-workflow.vercel.app";
+  try {
+    const msg = renderNotification(booking, "Video Available");
+    assert.ok(
+      msg.includes(
+        "https://puja-booking-workflow.vercel.app/video/AS-2026-0042"
+      )
+    );
+  } finally {
+    delete process.env.NEXT_PUBLIC_APP_URL;
+  }
 });
