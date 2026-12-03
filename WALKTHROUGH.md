@@ -192,10 +192,17 @@ Vercel cron       vercel.json -> /api/cron/reminders at 09:00 IST daily
 - **lib/notify-email.ts** - "One `sendEmail()` for everything: booking
   updates and login codes. With `BREVO_API_KEY` it calls Brevo's HTTP API
   and stamps the log row `email`; without it the same row is written as
-  `email-mock`. The log is a separate table from WhatsApp notifications
-  because deliveries can repeat, while notifications are unique per state."
-- **app/api/auth/signup + otp routes** - "Signup derives a unique username
-  from the name, hashes the password with scrypt and signs the devotee in.
+  `email-mock`. Live sends are gated by `EMAIL_ALLOWLIST` - the demo runs
+  with public credentials, so only listed addresses (the project owner's)
+  receive real email and every other recipient stays mocked. The log is a
+  separate table from WhatsApp notifications because deliveries can repeat,
+  while notifications are unique per state."
+- **app/api/auth/signup + otp routes** - "Both are rate limited through a
+  DB-backed fixed-window limiter (`rate_limits` table, so it holds across
+  serverless instances): 5 OTP requests per identifier per 10 minutes, 5
+  signups per email per hour, answered with a 429. Signup derives a unique
+  username from the name, hashes the password with scrypt and signs the
+  devotee in.
   The OTP flow stores only a SHA-256 hash of the code with a 10-minute
   expiry and an attempt counter - the plaintext code never touches the
   database."

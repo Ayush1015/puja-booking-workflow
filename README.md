@@ -15,6 +15,19 @@ Booking Confirmed  →  Puja Started  →  Puja Completed  →  Video Available
 States are linear: a booking can only move one step forward, never skip or go
 back. The state machine lives in `lib/workflow.ts` as a single ordered list.
 
+## Screenshots
+
+| | |
+| --- | --- |
+| ![Sign in](docs/screenshots/login-light.png) | ![Admin dashboard, light](docs/screenshots/admin-dashboard-light.png) |
+| Sign in (password or one-time code) | Admin dashboard with the four workflow stages |
+| ![Admin dashboard, dark](docs/screenshots/admin-dashboard-dark.png) | ![Analytics](docs/screenshots/admin-analytics-dark.png) |
+| Dark mode | Analytics: revenue, funnel, top pujas |
+| ![Devotee portal](docs/screenshots/devotee-portal-light.png) | ![Puja video](docs/screenshots/devotee-video-light.png) |
+| Devotee portal: live stepper, UPI test checkout, ratings | Puja video delivered in the portal |
+| ![API docs](docs/screenshots/api-docs-dark.png) | ![Mobile](docs/screenshots/devotee-portal-mobile.png) |
+| Built-in API documentation | Fully responsive on mobile |
+
 ## Features (mapped to the assignment)
 
 - **Admin interface to move a booking through the workflow** - dashboard
