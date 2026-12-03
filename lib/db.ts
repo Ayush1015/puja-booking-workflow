@@ -656,6 +656,7 @@ export async function createUserAccount(input: {
   const email = input.email.trim().toLowerCase();
   const phone = input.phone.trim();
   if (!name) throw new WorkflowError(400, "Name is required");
+  if (name.length > 120) throw new WorkflowError(400, "Name is too long");
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
     throw new WorkflowError(400, "A valid email is required");
   if (!/^\+?\d{10,15}$/.test(phone.replace(/[\s-]/g, "")))

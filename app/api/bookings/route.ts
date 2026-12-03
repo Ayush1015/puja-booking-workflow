@@ -37,6 +37,18 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
+  if (devotee_name.length > 120 || puja_name.length > 120) {
+    return NextResponse.json(
+      { error: "devotee_name and puja_name must be 120 characters or fewer" },
+      { status: 400 }
+    );
+  }
+  if (!/^\+?\d{10,15}$/.test(phone.replace(/[\s-]/g, ""))) {
+    return NextResponse.json(
+      { error: "A valid phone number is required (10-15 digits, optional +)" },
+      { status: 400 }
+    );
+  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(booking_date)) {
     return NextResponse.json(
       { error: "booking_date must be yyyy-mm-dd" },

@@ -20,7 +20,13 @@ export async function POST(req: Request) {
   if (!user)
     return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   const body = await req.json().catch(() => ({}));
-  const bookingId = String(body.bookingId ?? "");
+  const bookingId = String(body.bookingId ?? "").trim();
+  if (!bookingId) {
+    return NextResponse.json(
+      { error: "bookingId is required" },
+      { status: 400 }
+    );
+  }
   const booking = await getBooking(bookingId);
   if (!booking)
     return NextResponse.json({ error: "Booking not found" }, { status: 404 });

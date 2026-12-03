@@ -20,7 +20,13 @@ export async function POST(
     );
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
-  const decision = body.decision === "approved" ? "approved" : "rejected";
+  const decision = String(body.decision ?? "");
+  if (decision !== "approved" && decision !== "rejected") {
+    return NextResponse.json(
+      { error: 'decision must be "approved" or "rejected"' },
+      { status: 400 }
+    );
+  }
   try {
     const request = await decideChangeRequest(Number(id), decision, user.name);
     return NextResponse.json({ request });

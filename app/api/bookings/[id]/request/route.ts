@@ -24,7 +24,13 @@ export async function POST(
       { status: 403 }
     );
   const body = await req.json().catch(() => ({}));
-  const type = body.type === "cancel" ? "cancel" : "reschedule";
+  const type = String(body.type ?? "");
+  if (type !== "reschedule" && type !== "cancel") {
+    return NextResponse.json(
+      { error: 'type must be "reschedule" or "cancel"' },
+      { status: 400 }
+    );
+  }
   try {
     const request = await createChangeRequest(
       id,
