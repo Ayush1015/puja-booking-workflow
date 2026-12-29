@@ -12,9 +12,18 @@ export const SESSION_COOKIE = "as_session";
 const SESSION_DAYS = 7;
 
 function secret(): string {
-  // AUTH_SECRET must be set in production; the fallback keeps local dev
-  // zero-config.
-  return process.env.AUTH_SECRET ?? "aaradhya-dev-secret";
+  const configured = process.env.AUTH_SECRET;
+  if (configured && configured.length >= 16) return configured;
+  // Local development only: a fixed key keeps `npm run dev` zero-config.
+  // In production a missing or too-short secret is a hard error, not a
+  // guessable default: anyone who knows the default can mint an admin session
+  // cookie by hand.
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "AUTH_SECRET must be set to a random string of at least 16 characters."
+    );
+  }
+  return "local-dev-only-secret";
 }
 
 function hmac(value: string): string {
