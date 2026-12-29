@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
     const phone = user.phone ?? identifier;
     if (whatsappConfigured()) {
       const { deliverOtpWhatsApp } = await import("@/lib/notify");
-      const ok = await deliverOtpWhatsApp(phone, text);
+      const ok = await deliverOtpWhatsApp(phone, code);
       await markOtpChannel(phone, ok ? "whatsapp" : "whatsapp-failed");
       if (ok) return NextResponse.json({ delivery: "whatsapp" });
       return NextResponse.json({ delivery: "whatsapp-failed", mockCode: code });
