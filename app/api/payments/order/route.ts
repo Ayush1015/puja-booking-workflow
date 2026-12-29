@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getBooking, startPayment, WorkflowError } from "@/lib/db";
-import { createGatewayOrder } from "@/lib/payments";
+import { createGatewayOrder, paymentMode } from "@/lib/payments";
 import { getSessionUser } from "@/lib/auth";
 
 export const runtime = "nodejs";
@@ -29,7 +29,7 @@ export async function POST(req: Request) {
       bookingId,
       createGatewayOrder
     );
-    return NextResponse.json({ payment, keyId, reused });
+    return NextResponse.json({ payment, keyId, reused, mode: paymentMode() });
   } catch (err) {
     if (err instanceof WorkflowError)
       return NextResponse.json({ error: err.message }, { status: err.status });
