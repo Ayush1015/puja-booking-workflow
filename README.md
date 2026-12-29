@@ -183,7 +183,19 @@ sign or accept a session without it, rather than falling back to a key that
 anyone could guess, so login returns an error until the variable is set. Local
 development keeps a fixed dev-only key so `npm run dev` needs no configuration.
 
-## Payments: real Razorpay TEST keys
+## Payments: real Razorpay
+
+Full setup, webhook and live-mode steps: **[docs/GOING-LIVE.md](docs/GOING-LIVE.md)**.
+
+The short version: the app creates real Razorpay orders and verifies the
+checkout signature. Add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (test keys
+are free) plus `RAZORPAY_WEBHOOK_SECRET` and point a webhook at
+`/api/webhooks/razorpay`. With the webhook in place a booking is marked paid by
+Razorpay's own `payment.captured` event, re-read from their API, instead of by
+the browser staying open. Approving a cancellation of a paid booking issues a
+real refund and records the refund id in the audit log. The checkout note reads
+the mode from the key prefix, so it says "test mode" for `rzp_test_` keys and
+"Secured by Razorpay" for `rzp_live_` ones - no code change between the two.
 
 Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (test-mode keys from the
 Razorpay dashboard) as Vercel env vars and redeploy. The devotee checkout
@@ -193,9 +205,19 @@ Without the keys, the built-in simulator runs the same flow locally.
 
 ## Going live with real WhatsApp
 
+Full setup, template text and webhook steps: **[docs/GOING-LIVE.md](docs/GOING-LIVE.md)**.
+
+Meta only allows free-form text inside a 24-hour window that opens when the
+devotee messages the business number, so every booking notification goes out
+as an **approved template** (`booking_status_update`, five body variables).
+The app records Meta's message id and its webhook stamps `delivered` / `read`
+onto the notification, so the outbox shows what actually happened. When the
+devotee replies, the app records the inbound message and uses free-form text
+for the next 24 hours.
+
 By default every notification is stored with channel `whatsapp-mock` and no
-message leaves the app. To send real WhatsApp messages via Meta's WhatsApp
-Cloud API (free test number, no paid service):
+message leaves the app. To send real messages via Meta's WhatsApp Cloud API
+(free test number, no paid service):
 
 1. Create a developer app at <https://developers.facebook.com> and add the
    **WhatsApp** product.
@@ -239,10 +261,14 @@ Brevo; both are free without a card):
 
 **Recipient allowlist (both providers)**
 
-Set `EMAIL_ALLOWLIST` to the comma-separated addresses allowed to receive
-real email (e.g. your own Gmail). The demo runs with public credentials,
-so live sends are restricted to this list; every other recipient stays on
-the `email-mock` log.
+Brevo is tried first, because a verified sender address there can mail any
+recipient while Resend without a verified domain can only mail the account
+owner. For a real product leave `EMAIL_ALLOWLIST` unset: every recipient then
+gets real mail. Set it (comma-separated addresses) only for a public demo that
+must not mail strangers - everything outside the list then stays on the
+`email-mock` log. Two caps apply either way: five emails per recipient per
+hour and `EMAIL_DAILY_CAP` (default 100) per day, logged as `email-throttled`
+when hit.
 
 Rows then stamp `email` (or `email-failed` with the provider error kept in
 the log). Login OTP codes go through the same path. OTP requests are rate
@@ -279,6 +305,8 @@ pasted link instead, so the workflow is never blocked.
 | GET | `/api/requests` | Admin queue of change requests |
 | POST | `/api/requests/:id/decide` | Approve/reject; applies the change + notifies |
 | POST | `/api/payments/order` | Start a payment (real Razorpay order or simulator) |
+| POST | `/api/webhooks/razorpay` | Razorpay `payment.captured` / `payment.failed`, signature verified |
+| GET/POST | `/api/webhooks/whatsapp` | Meta webhook: handshake, delivery receipts, inbound replies |
 | POST | `/api/payments/confirm` | Confirm payment (signature-checked when real) |
 | GET | `/api/bookings.csv` | CSV export of all bookings |
 | GET | `/api/cron/reminders` | Daily cron: 24h reminders (bearer `CRON_SECRET` or admin) |
@@ -369,7 +397,8 @@ components/
 lib/
   workflow.ts             The state machine (ordered states, nextStatus)
   templates.ts            Notification templates (all 9 kinds)
-  notify.ts               Delivery: real WhatsApp Cloud API or mock fallback
+  notify.ts               Delivery: approved template or 24h free-form text
+  whatsapp.ts             Meta Cloud API client: templates, text, signatures
   payments.ts             Razorpay TEST order creation + signature check
   auth.ts                 Sessions (HMAC cookie), login, role guards
   password.ts             scrypt password hashing
