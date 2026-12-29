@@ -48,6 +48,9 @@ test("delivery stays on the mock channel without WhatsApp credentials", async ()
     recipient_phone: "+919830112233",
     message: "hello",
     created_at: new Date().toISOString(),
+    template_params: null,
+    wa_message_id: null,
+    wa_status: null,
   };
   const realDb = await db.getDb();
   const out = await deliver(realDb, notif);
