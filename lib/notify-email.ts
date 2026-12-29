@@ -1,9 +1,10 @@
 import type { EmailLogEntry } from "./db.ts";
-import { logEmail } from "./db.ts";
+import { logEmail, rateLimitRetryAfter } from "./db.ts";
 
 // Email delivery. Booking notifications and login OTPs are emailed through a
-// free transactional provider when configured. Resend is tried first, then
-// Brevo; both have free tiers that need no card:
+// free transactional provider when configured. Brevo is tried first: a
+// verified sender address there can mail any recipient, while Resend without
+// a verified domain can only mail the account owner. Both are free, no card:
 //   RESEND_API_KEY  - API key from resend.com (100 emails/day free)
 //   RESEND_FROM     - sender for Resend; without a verified domain use the
 //                     default onboarding@resend.dev, which Resend allows to
@@ -37,7 +38,13 @@ export function emailAllowlist(): string[] {
     .filter(Boolean);
 }
 
-export type EmailChannel = "email" | "email-mock" | "email-failed";
+export type EmailChannel = "email" | "email-mock" | "email-failed" | "email-throttled";
+
+/** Hard daily ceiling so a public demo cannot be used to send spam. */
+export function emailDailyCap(): number {
+  const n = Number(process.env.EMAIL_DAILY_CAP ?? "100");
+  return Number.isFinite(n) && n > 0 ? n : 100;
+}
 
 type ProviderResult = {
   ok: boolean;
@@ -102,6 +109,12 @@ async function sendViaBrevo(input: {
 /**
  * Send (or mock-send) an email and record it in the email log. Never throws:
  * email must never break the booking workflow.
+ *
+ * Order of decisions:
+ *   1. no provider configured            -> email-mock (the demo default)
+ *   2. EMAIL_ALLOWLIST set and not a hit -> email-mock (a demo safety switch)
+ *   3. per-recipient or daily cap hit    -> email-throttled
+ *   4. otherwise                         -> real send, email / email-failed
  */
 export async function sendEmail(input: {
   to: string;
@@ -110,27 +123,49 @@ export async function sendEmail(input: {
   bookingId?: string | null;
 }): Promise<{ channel: EmailChannel; entry?: EmailLogEntry }> {
   const bookingId = input.bookingId ?? null;
+  const to = input.to.trim().toLowerCase();
 
-  // Live sends only to allowlisted recipients; everyone else stays mocked
-  // even when a provider is configured.
-  const maySendLive =
-    emailConfigured() && emailAllowlist().includes(input.to.toLowerCase());
-
-  if (!maySendLive) {
+  const mock = async (channel: EmailChannel) => {
     const id = await logEmail({
       bookingId,
       recipient: input.to,
       subject: input.subject,
       message: input.text,
-      channel: "email-mock",
+      channel,
     });
-    return { channel: "email-mock", entry: { id, booking_id: bookingId, recipient: input.to, subject: input.subject, message: input.text, channel: "email-mock", created_at: new Date().toISOString() } };
-  }
+    return {
+      channel,
+      entry: {
+        id,
+        booking_id: bookingId,
+        recipient: input.to,
+        subject: input.subject,
+        message: input.text,
+        channel,
+        created_at: new Date().toISOString(),
+      },
+    };
+  };
+
+  if (!emailConfigured()) return mock("email-mock");
+
+  const allow = emailAllowlist();
+  if (allow.length > 0 && !allow.includes(to)) return mock("email-mock");
+
+  // Two caps: one address cannot be flooded, and the account cannot exceed
+  // the provider's free daily quota.
+  const perRecipient = await rateLimitRetryAfter(`email:to:${to}`, 5, 3600);
+  const perDay = await rateLimitRetryAfter(
+    `email:day:${new Date().toISOString().slice(0, 10)}`,
+    emailDailyCap(),
+    86400
+  );
+  if (perRecipient > 0 || perDay > 0) return mock("email-throttled");
 
   try {
-    const res = resendConfigured()
-      ? await sendViaResend(input)
-      : await sendViaBrevo(input);
+    const res = brevoConfigured()
+      ? await sendViaBrevo(input)
+      : await sendViaResend(input);
     const channel: EmailChannel = res.ok ? "email" : "email-failed";
     if (!res.ok) {
       console.error(`[email] ${res.provider} ${res.status}: ${res.error.slice(0, 200)}`);
