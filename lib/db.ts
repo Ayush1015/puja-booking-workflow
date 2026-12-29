@@ -17,7 +17,7 @@ import type {
   User,
 } from "./types";
 import { WORKFLOW, nextStatus } from "./workflow.ts";
-import { renderNotification } from "./templates.ts";
+import { renderNotification, templateParams } from "./templates.ts";
 import { hashPassword } from "./password.ts";
 import { deliver } from "./notify.ts";
 
@@ -72,6 +72,10 @@ function toNotification(row: Record<string, unknown>): Notification {
     recipient_phone: String(row.recipient_phone),
     message: String(row.message),
     created_at: String(row.created_at),
+    template_params:
+      row.template_params == null ? null : String(row.template_params),
+    wa_message_id: row.wa_message_id == null ? null : String(row.wa_message_id),
+    wa_status: row.wa_status == null ? null : String(row.wa_status),
   };
 }
 
@@ -97,8 +101,21 @@ const SCHEMA = `
     recipient_phone TEXT NOT NULL,
     message         TEXT NOT NULL,
     created_at      TEXT NOT NULL,
+    -- Meta Cloud API: the approved template's positional parameters (JSON),
+    -- the wamid Meta returned, and the delivery state its webhook reported.
+    template_params TEXT,
+    wa_message_id   TEXT,
+    wa_status       TEXT,
     -- One notification per booking per state: makes "advance" idempotent.
     UNIQUE (booking_id, status)
+  );
+
+  -- One row per devotee phone that has messaged the WhatsApp Business number.
+  -- Meta only allows free-form text for 24 hours after the last inbound
+  -- message, so this is what tells the sender which path is legal.
+  CREATE TABLE IF NOT EXISTS whatsapp_threads (
+    phone           TEXT PRIMARY KEY,
+    last_inbound_at TEXT NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS users (
@@ -332,6 +349,9 @@ export function getDb(): Promise<Client> {
       for (const stmt of [
         "ALTER TABLE bookings ADD COLUMN video_url TEXT",
         "ALTER TABLE users ADD COLUMN email TEXT",
+        "ALTER TABLE notifications ADD COLUMN template_params TEXT",
+        "ALTER TABLE notifications ADD COLUMN wa_message_id TEXT",
+        "ALTER TABLE notifications ADD COLUMN wa_status TEXT",
       ]) {
         try {
           await db.execute(stmt);
@@ -995,11 +1015,14 @@ async function recordNotification(
 ): Promise<Notification | null> {
   const now = new Date().toISOString();
   const message = renderNotification(booking, kind, extra);
+  // The approved Meta template's parameters travel with the row, so the
+  // delivery layer can send a template without re-deriving the booking.
+  const params = JSON.stringify(templateParams(booking, kind, extra));
   const runner = tx ?? db;
   const insert = await runner.execute({
-    sql: `INSERT OR IGNORE INTO notifications (booking_id, status, channel, recipient_phone, message, created_at)
-          VALUES (?, ?, ?, ?, ?, ?)`,
-    args: [booking.id, kind, CHANNEL, booking.phone, message, now],
+    sql: `INSERT OR IGNORE INTO notifications (booking_id, status, channel, recipient_phone, message, created_at, template_params)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    args: [booking.id, kind, CHANNEL, booking.phone, message, now, params],
   });
   if (Number(insert.rowsAffected) !== 1) return null; // already recorded
   const row = await runner.execute({
@@ -1136,6 +1159,17 @@ export async function getPayment(bookingId: string): Promise<Payment | null> {
 }
 
 /** booking_id -> payment, for list views. */
+/** The payment row that owns a gateway order id (webhook lookup). */
+export async function findPaymentByOrderId(orderId: string): Promise<Payment | null> {
+  const db = await getDb();
+  const res = await db.execute({
+    sql: "SELECT * FROM payments WHERE gateway_order_id = ?",
+    args: [orderId],
+  });
+  const row = res.rows[0];
+  return row ? toPayment(row as unknown as Record<string, unknown>) : null;
+}
+
 export async function getPaymentMap(): Promise<Record<string, Payment>> {
   const db = await getDb();
   const result = await db.execute("SELECT * FROM payments");
@@ -1470,6 +1504,73 @@ export async function decideChangeRequest(
       for (const n of pending) await deliver(db, n);
     }
   }
+}
+
+// ------------------------------------------------------- whatsapp threads
+
+/** When this phone last messaged the WhatsApp Business number, if ever. */
+export async function lastInboundAt(phone: string): Promise<string | null> {
+  const db = await getDb();
+  const res = await db.execute({
+    sql: "SELECT last_inbound_at FROM whatsapp_threads WHERE phone = ?",
+    args: [phone],
+  });
+  const row = res.rows[0];
+  return row ? String(row.last_inbound_at) : null;
+}
+
+/** Record an inbound devotee message (opens Meta's 24-hour text window). */
+export async function recordInboundMessage(
+  phone: string,
+  at: string = new Date().toISOString()
+): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: `INSERT INTO whatsapp_threads (phone, last_inbound_at) VALUES (?, ?)
+          ON CONFLICT(phone) DO UPDATE SET last_inbound_at = excluded.last_inbound_at`,
+    args: [phone, at],
+  });
+}
+
+/** Stamp the outcome of a send onto the notification row. */
+export async function updateNotificationDelivery(
+  id: number,
+  channel: string,
+  messageId: string | null,
+  status: string | null
+): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: "UPDATE notifications SET channel = ?, wa_message_id = COALESCE(?, wa_message_id), wa_status = ? WHERE id = ?",
+    args: [channel, messageId, status, id],
+  });
+}
+
+/** Update a notification by the wamid Meta returned (webhook path). */
+export async function updateDeliveryByMessageId(
+  messageId: string,
+  status: string
+): Promise<number> {
+  const db = await getDb();
+  const res = await db.execute({
+    sql: "UPDATE notifications SET wa_status = ? WHERE wa_message_id = ?",
+    args: [status, messageId],
+  });
+  return Number(res.rowsAffected);
+}
+
+/** Append an audit row for work done outside a workflow transaction. */
+export async function appendAudit(
+  bookingId: string,
+  action: string,
+  actor: string,
+  details: string
+): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: "INSERT INTO audit_log (booking_id, action, actor, details, created_at) VALUES (?, ?, ?, ?, ?)",
+    args: [bookingId, action, actor, details, new Date().toISOString()],
+  });
 }
 
 // ---------------------------------------------------------------- analytics
