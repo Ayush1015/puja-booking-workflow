@@ -32,11 +32,15 @@ export function PaySection({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [upiId, setUpiId] = useState("");
+  // "sim" (no keys), "test" (rzp_test keys) or "live" (rzp_live keys) - the
+  // note under the button says which one is actually running.
+  const [mode, setMode] = useState<"sim" | "test" | "live">("sim");
 
   async function startRealOrSim(): Promise<{
     orderId: string;
     keyId: string | null;
     gateway: string;
+    mode: "sim" | "test" | "live";
   } | null> {
     const res = await fetch("/api/payments/order", {
       method: "POST",
@@ -48,10 +52,13 @@ export function PaySection({
       setError(data.error ?? "Could not start the payment");
       return null;
     }
+    const mode: "sim" | "test" | "live" = data.mode ?? "sim";
+    setMode(mode);
     return {
       orderId: data.payment.gateway_order_id,
       keyId: data.keyId,
       gateway: data.payment.gateway,
+      mode,
     };
   }
 
@@ -136,7 +143,11 @@ export function PaySection({
         {busy ? "Starting checkout..." : `Pay ${inr(amount)} with UPI`}
       </button>
       <p className="muted pay-note">
-        Test checkout - no real money is charged.
+        {mode === "live"
+          ? "Secured by Razorpay - UPI, cards and netbanking. You will get a receipt."
+          : mode === "test"
+            ? "Razorpay test mode - no real money is charged."
+            : "Test checkout - no real money is charged."}
       </p>
       {error && <p className="login-error">{error}</p>}
 
