@@ -63,6 +63,12 @@ export interface Notification {
   recipient_phone: string;
   message: string; // rendered template text
   created_at: string; // ISO timestamp (UTC)
+  // Meta Cloud API bookkeeping: the approved template's positional body
+  // parameters (JSON array), the message id Meta returned, and the delivery
+  // state its webhook last reported.
+  template_params: string | null;
+  wa_message_id: string | null;
+  wa_status: string | null;
 }
 
 export interface Priest {
