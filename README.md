@@ -172,11 +172,16 @@ variables:
 | --- | --- |
 | `TURSO_DATABASE_URL` | `libsql://<your-database>.turso.io` |
 | `TURSO_AUTH_TOKEN` | database auth token from the Turso dashboard |
-| `AUTH_SECRET` | any random string; signs the session cookies |
+| `AUTH_SECRET` | required in production: any random string of at least 16 characters. Signs the session cookies. |
 | `NEXT_PUBLIC_APP_URL` | e.g. `https://your-app.vercel.app` - makes WhatsApp message links absolute |
 
 Without the Turso variables the app falls back to the local SQLite file,
 which is exactly what you want for local development.
+
+Set `AUTH_SECRET` before the first deploy. In production the app refuses to
+sign or accept a session without it, rather than falling back to a key that
+anyone could guess, so login returns an error until the variable is set. Local
+development keeps a fixed dev-only key so `npm run dev` needs no configuration.
 
 ## Payments: real Razorpay TEST keys
 
